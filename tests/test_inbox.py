@@ -2,11 +2,13 @@
 
 import importlib.util
 import pathlib
+import sys
 
 _spec = importlib.util.spec_from_file_location(
     "inbox", pathlib.Path(__file__).parent.parent / "custom_components" / "meshcore_inbox" / "inbox.py"
 )
 inbox_mod = importlib.util.module_from_spec(_spec)
+sys.modules["inbox"] = inbox_mod  # dataclasses look the module up while the class is built
 _spec.loader.exec_module(inbox_mod)
 Inbox = inbox_mod.Inbox
 

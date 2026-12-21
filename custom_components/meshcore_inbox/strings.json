@@ -58,7 +58,7 @@
       "fields": {
         "conversation": {
           "name": "Conversation",
-          "description": "Leave empty for all. A person is dm:<12-character key prefix>, a group is ch:<channel number>, e.g. ch:1."
+          "description": "Leave empty for all. A person is "dm:" plus the first 12 characters of their key, a group is "ch:" plus the channel number, e.g. ch:1."
         }
       }
     },
@@ -68,7 +68,7 @@
       "fields": {
         "conversation": {
           "name": "Conversation",
-          "description": "A person is dm:<12-character key prefix>, a group is ch:<channel number>, e.g. ch:1."
+          "description": "A person is "dm:" plus the first 12 characters of their key, a group is "ch:" plus the channel number, e.g. ch:1."
         }
       }
     }
