@@ -1,0 +1,52 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { byteLength, byteLimit, deliveryText, dmKey, esc, fmtTime, preview, recipients, tileState } from "../custom_components/meshcore_inbox/frontend/meshcore-inbox-card.js";
+
+test("byte limits follow the firmware", () => {
+  assert.equal(byteLength("hé"), 3);
+  assert.equal(byteLimit("dm:abc", "Nuvolares Homebase"), 160);
+  assert.equal(byteLimit("ch:1", "Nuvolares Homebase"), 140);
+});
+
+test("escaping", () => {
+  assert.equal(esc(`<b a="1">&'`), "&lt;b a=&quot;1&quot;&gt;&amp;&#39;");
+});
+
+test("keys and previews", () => {
+  assert.equal(dmKey("ABCDEF1234567890"), "dm:abcdef123456");
+  assert.equal(preview({ type: "channel", last: { from: "Ann", text: "hi", out: false } }), "Ann: hi");
+  assert.equal(preview({ type: "direct", last: { text: "yo", out: true } }), "You: yo");
+  assert.equal(preview({ type: "direct", last: null }), "No messages yet");
+});
+
+test("delivery and tile texts", () => {
+  assert.equal(deliveryText({ ack: true }, false), "Delivered");
+  assert.equal(deliveryText({ ack: false }, false), "Sent · not confirmed");
+  assert.equal(deliveryText({ repeats: 1 }, true), "Sent · heard by 1 repeater");
+  assert.equal(deliveryText({ pending: true }, true), "Sending…");
+  assert.equal(deliveryText({ pending: true, error: "too long" }, false), "Not sent: too long");
+  assert.equal(tileState({ state: "2", attributes: { latest_from: "Bob" } }), "2 new · Bob");
+  assert.equal(tileState({ state: "0", attributes: {} }), "No new messages");
+  assert.equal(tileState(undefined), "Not set up");
+});
+
+test("recipients: groups, people (no repeaters), added first", () => {
+  const r = recipients(
+    [
+      { adv_name: "Zed", type: 1, pubkey_prefix: "aa11", added_to_node: true },
+      { adv_name: "Amy", type: 1, pubkey_prefix: "bb22", added_to_node: false },
+      { adv_name: "Hilltop", type: 2, pubkey_prefix: "cc33" },
+      { adv_name: "Club", type: 3, public_key: "DD44EE55FF66AA77" },
+    ],
+    [{ channel_idx: 0, channel_name: "Public" }, { channel_idx: 1, channel_name: "" }],
+  );
+  assert.deepEqual(r.groups.map((g) => g.key), ["ch:0"]);
+  assert.deepEqual(r.people.map((p) => p.name), ["Club", "Zed", "Amy"]);
+  assert.equal(r.people[0].key, "dm:dd44ee55ff66");
+});
+
+test("time format", () => {
+  const now = Date.UTC(2026, 11, 21, 18, 0) / 1000;
+  assert.match(fmtTime(now - 60, now, "en-US"), /\d:\d\d/);
+  assert.match(fmtTime(now - 40 * 86400, now, "en-US"), /Nov/);
+});

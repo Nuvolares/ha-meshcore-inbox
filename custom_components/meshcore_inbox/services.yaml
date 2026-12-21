@@ -1,0 +1,13 @@
+mark_read:
+  fields:
+    conversation:
+      example: "ch:1"
+      selector:
+        text:
+clear_conversation:
+  fields:
+    conversation:
+      required: true
+      example: "dm:df3d2595477c"
+      selector:
+        text:

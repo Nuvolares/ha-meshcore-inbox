@@ -1,0 +1,777 @@
+/*
+ * MeshCore Inbox cards (served by the meshcore_inbox integration)
+ *
+ * Notification tile — shows how many new messages arrived; tap to read and answer them:
+ *   type: custom:meshcore-inbox-card
+ *   name: Messages                      # optional
+ *   icon: mdi:message-badge             # optional
+ *   color: blue                         # optional, any HA colour name or CSS colour
+ *   background: none                    # none (transparent, like a tile inside a list) or glass
+ *
+ * Message center button — opens the message center to write to a person or a group:
+ *   type: custom:meshcore-message-center-card
+ *   name: Messages                      # optional
+ *   icon: mdi:forum                     # optional
+ *   background: glass                   # glass (default) or none
+ *
+ * Both need the MeshCore Inbox integration (Settings → Devices & services). Messages are sent
+ * through the MeshCore integration's own actions (meshcore.send_message / send_channel_message).
+ */
+
+const VERSION = "0.1.0";
+const DOMAIN = "meshcore_inbox";
+const ENTITY = "sensor.meshcore_inbox_unread_messages";
+const TEXT_MAX_BYTES = 160; // MeshCore firmware MAX_TEXT_LEN
+const Base = typeof HTMLElement !== "undefined" ? HTMLElement : class {};
+
+/* ------------------------------------------------------------------ */
+/* Pure helpers (exported for tests)                                  */
+/* ------------------------------------------------------------------ */
+
+export function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+}
+
+export function byteLength(text) {
+  return new TextEncoder().encode(text ?? "").length;
+}
+
+/** How many bytes a message to this conversation may have (a group message also carries "<radio name>: "). */
+export function byteLimit(convKey, radioName) {
+  if (String(convKey).startsWith("ch:")) return TEXT_MAX_BYTES - byteLength(`${radioName || ""}: `);
+  return TEXT_MAX_BYTES;
+}
+
+export function dmKey(prefix) {
+  return `dm:${String(prefix || "").slice(0, 12).toLowerCase()}`;
+}
+
+export function chKey(idx) {
+  return `ch:${Number(idx)}`;
+}
+
+/** "14:05" today, "Mon 14:05" this week, else "Dec 3". `ts` and `now` are in seconds. */
+export function fmtTime(ts, now = Date.now() / 1000, locale = undefined) {
+  const d = new Date(ts * 1000);
+  const n = new Date(now * 1000);
+  const time = d.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
+  if (d.toDateString() === n.toDateString()) return time;
+  if (now - ts < 6 * 86400) return `${d.toLocaleDateString(locale, { weekday: "short" })} ${time}`;
+  return d.toLocaleDateString(locale, { month: "short", day: "numeric" });
+}
+
+/** One-line preview of a conversation's last message. */
+export function preview(conv) {
+  const m = conv && conv.last;
+  if (!m) return "No messages yet";
+  if (m.out) return `You: ${m.text}`;
+  if (conv.type === "channel" && m.from) return `${m.from}: ${m.text}`;
+  return m.text;
+}
+
+/** Status line under one of your own messages. */
+export function deliveryText(msg, isChannel) {
+  if (msg.pending) return msg.error ? `Not sent: ${msg.error}` : "Sending…";
+  if (isChannel) {
+    if (typeof msg.repeats === "number") return msg.repeats ? `Sent · heard by ${msg.repeats} repeater${msg.repeats === 1 ? "" : "s"}` : "Sent · no repeater heard it yet";
+    return "Sent";
+  }
+  if (msg.ack === true) return "Delivered";
+  if (msg.ack === false) return "Sent · not confirmed";
+  return "Sent";
+}
+
+/** Status line of the notification tile. */
+export function tileState(stateObj) {
+  if (!stateObj) return "Not set up";
+  const n = Number(stateObj.state) || 0;
+  if (!n) return "No new messages";
+  const from = stateObj.attributes.latest_from;
+  return from ? `${n} new · ${from}` : `${n} new`;
+}
+
+/** The people and groups you can write to, from meshcore.get_contacts / get_channels. */
+export function recipients(contacts, channels) {
+  const groups = (channels || [])
+    .filter((c) => c && c.channel_name)
+    .map((c) => ({ key: chKey(c.channel_idx), name: c.channel_name, type: "channel", channel_idx: c.channel_idx }));
+  const people = (contacts || [])
+    .filter((c) => c && (c.type === 1 || c.type === 3) && (c.pubkey_prefix || c.public_key))
+    .map((c) => ({
+      key: dmKey(c.pubkey_prefix || c.public_key),
+      name: c.adv_name || (c.pubkey_prefix || c.public_key).slice(0, 8),
+      type: "direct",
+      room: c.type === 3,
+      added: c.added_to_node !== false,
+      pubkey_prefix: String(c.pubkey_prefix || c.public_key).slice(0, 12).toLowerCase(),
+    }))
+    .sort((a, b) => (b.added - a.added) || a.name.localeCompare(b.name));
+  return { groups, people };
+}
+
+function colorVar(c) {
+  if (!c) return "var(--blue-color, #2196f3)";
+  if (/^(#|rgb|hsl|var\()/.test(c)) return c;
+  return `var(--${c}-color, ${c})`;
+}
+
+/* ------------------------------------------------------------------ */
+/* Shared state (one per browser tab)                                 */
+/* ------------------------------------------------------------------ */
+
+const hub = {
+  hass: null,
+  data: null,
+  error: null,
+  rev: undefined,
+  listeners: new Set(),
+  setHass(hass) {
+    this.hass = hass;
+    const st = hass.states[ENTITY];
+    const rev = st ? `${st.attributes.revision}/${st.state}` : null;
+    if (rev !== this.rev) {
+      this.rev = rev;
+      if (st) this.reload();
+      else { this.error = "MeshCore Inbox is not set up"; this.emit(); }
+    }
+  },
+  async reload() {
+    if (!this.hass) return;
+    try {
+      this.data = await this.hass.callWS({ type: `${DOMAIN}/conversations` });
+      this.error = null;
+    } catch (e) {
+      this.error = e.message || String(e);
+    }
+    this.emit();
+  },
+  emit() {
+    for (const fn of this.listeners) fn();
+  },
+  conv(key) {
+    return (this.data?.conversations || []).find((c) => c.key === key);
+  },
+  radioName() {
+    return this.data?.radio_name || "";
+  },
+};
+
+/* ------------------------------------------------------------------ */
+/* Cards                                                              */
+/* ------------------------------------------------------------------ */
+
+const TILE_CSS = `
+:host { display: block; height: 100%; }
+ha-card {
+  height: 100%; box-sizing: border-box; cursor: pointer; user-select: none; -webkit-user-select: none; overflow: hidden;
+  border-radius: 18px; --ha-card-border-width: 0px; -webkit-tap-highlight-color: transparent;
+  transition: box-shadow .15s ease, border-color .15s ease, transform .1s ease;
+}
+ha-card.glass {
+  background: rgba(38, 40, 52, 0.55); backdrop-filter: blur(20px) saturate(1.6); -webkit-backdrop-filter: blur(20px) saturate(1.6);
+  border: 0.5px solid rgba(255,255,255,0.14); box-shadow: 0 8px 32px rgba(0,0,0,0.4), 0 1px 0 rgba(255,255,255,0.06) inset;
+}
+ha-card.glass:hover { border-color: rgba(106,116,211,0.45); box-shadow: 0 12px 40px rgba(0,0,0,0.5); }
+ha-card.none { background: none; backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: none; border: 0; }
+ha-card:active { transform: scale(0.972); }
+.content { height: 100%; box-sizing: border-box; padding: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; }
+.icon { --tc: var(--state-inactive-color, #8a8fa3); position: relative; width: 36px; height: 36px; border-radius: 50%; flex: none; display: flex; align-items: center; justify-content: center;
+  background: color-mix(in srgb, var(--tc) 20%, transparent); color: var(--tc); }
+.icon ha-icon { --mdc-icon-size: 24px; }
+.on .icon { --tc: var(--mc-color); }
+.on .icon ha-icon { animation: nudge 2.4s ease-in-out infinite; }
+.still .icon ha-icon { animation: none; }
+@keyframes nudge { 0%, 80%, 100% { transform: rotate(0); } 85% { transform: rotate(-12deg); } 90% { transform: rotate(10deg); } 95% { transform: rotate(-6deg); } }
+.badge { position: absolute; top: -4px; right: -8px; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 9px;
+  background: var(--error-color, #db4437); color: #fff; font-size: 11px; font-weight: 600; line-height: 18px; text-align: center; }
+.badge[hidden] { display: none; }
+.info { min-width: 0; max-width: 100%; display: flex; flex-direction: column; }
+.name { font-size: 14px; font-weight: 500; line-height: 20px; letter-spacing: .1px; color: var(--primary-text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sub { font-size: 12px; line-height: 16px; letter-spacing: .4px; color: var(--primary-text-color); opacity: .75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sub[hidden] { display: none; }
+`;
+
+class TileBase extends Base {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._onHub = () => this._render();
+  }
+
+  connectedCallback() {
+    hub.listeners.add(this._onHub);
+    this._render();
+  }
+
+  disconnectedCallback() {
+    hub.listeners.delete(this._onHub);
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    hub.setHass(hass);
+    this._render();
+  }
+
+  getCardSize() {
+    return 2;
+  }
+
+  _build() {
+    const bg = this._config.background || this.constructor.defaultBackground;
+    this.shadowRoot.innerHTML = `<style>${TILE_CSS}</style>
+      <ha-card class="${bg === "glass" ? "glass" : "none"}" role="button" tabindex="0">
+        <div class="content" style="--mc-color:${colorVar(this._config.color)}">
+          <div class="icon"><ha-icon></ha-icon><span class="badge" hidden></span></div>
+          <div class="info"><span class="name"></span><span class="sub"></span></div>
+        </div>
+      </ha-card>`;
+    const card = this.shadowRoot.querySelector("ha-card");
+    card.addEventListener("click", () => this._tap());
+    card.addEventListener("keydown", (ev) => (ev.key === "Enter" || ev.key === " ") && (ev.preventDefault(), this._tap()));
+    this._built = true;
+  }
+}
+
+class MeshCoreInboxCard extends TileBase {
+  static defaultBackground = "none";
+
+  static getStubConfig() {
+    return { name: "Messages" };
+  }
+
+  static getConfigElement() {
+    return document.createElement("meshcore-inbox-card-editor");
+  }
+
+  getGridOptions() {
+    return { columns: 3, rows: 2, min_columns: 2, min_rows: 2 };
+  }
+
+  setConfig(config) {
+    this._config = { name: "Messages", icon: "", ...config };
+    this._built = false;
+    this._render();
+  }
+
+  _render() {
+    if (!this._config) return;
+    if (!this._built) this._build();
+    const st = this._hass?.states[ENTITY];
+    const n = Number(st?.state) || 0;
+    const root = this.shadowRoot;
+    root.querySelector(".content").classList.toggle("on", n > 0);
+    root.querySelector("ha-icon").icon = this._config.icon || (n ? "mdi:message-badge" : "mdi:message-outline");
+    root.querySelector(".name").textContent = this._config.name;
+    const sub = tileState(st);
+    root.querySelector(".sub").textContent = sub;
+    root.querySelector("ha-card").title = st?.attributes.latest_text ? `${sub}: ${st.attributes.latest_text}` : sub;
+  }
+
+  _tap() {
+    // One conversation with news: open it straight away. Otherwise show the list.
+    const withNews = (hub.data?.conversations || []).filter((c) => c.unread && c.notifies);
+    MessageCenter.open(withNews.length === 1 ? { conversation: withNews[0].key } : {});
+  }
+}
+
+class MeshCoreMessageCenterCard extends TileBase {
+  static defaultBackground = "glass";
+
+  static getStubConfig() {
+    return { name: "Messages" };
+  }
+
+  static getConfigElement() {
+    return document.createElement("meshcore-message-center-card-editor");
+  }
+
+  getGridOptions() {
+    return { columns: 4, rows: 2, min_columns: 2, min_rows: 2 };
+  }
+
+  setConfig(config) {
+    this._config = { name: "Messages", icon: "mdi:forum", color: "indigo", ...config };
+    this._built = false;
+    this._render();
+  }
+
+  _render() {
+    if (!this._config) return;
+    if (!this._built) this._build();
+    const st = this._hass?.states[ENTITY];
+    const n = Number(st?.state) || 0;
+    const root = this.shadowRoot;
+    root.querySelector(".content").classList.add("on", "still");
+    root.querySelector("ha-icon").icon = this._config.icon;
+    root.querySelector(".name").textContent = this._config.name;
+    root.querySelector(".sub").hidden = true;
+    const badge = root.querySelector(".badge");
+    badge.hidden = !n;
+    badge.textContent = n > 99 ? "99+" : String(n);
+    root.querySelector("ha-card").title = n ? `${this._config.name}: ${tileState(st)}` : `${this._config.name}: write to a person or a group`;
+  }
+
+  _tap() {
+    const has = (hub.data?.conversations || []).length > 0;
+    MessageCenter.open(has ? {} : { compose: true });
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Message center popup                                               */
+/* ------------------------------------------------------------------ */
+
+const POP_CSS = `
+:host { --mc-accent: rgb(106,116,211); --mc-line: rgba(255,255,255,0.1); --mc-soft: color-mix(in srgb, var(--primary-text-color) 7%, transparent); }
+* { box-sizing: border-box; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px solid var(--mc-accent); outline-offset: 1px; }
+.back { position: fixed; inset: 0; z-index: 9; background: rgba(0,0,0,.5); animation: fade .15s ease; }
+.dlg { position: fixed; z-index: 10; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: min(880px, calc(100vw - 48px)); height: min(680px, calc(100vh - 48px)); display: flex; flex-direction: column; overflow: hidden;
+  background: rgba(30, 32, 44, 0.92); backdrop-filter: blur(24px) saturate(1.6); -webkit-backdrop-filter: blur(24px) saturate(1.6);
+  border: 0.5px solid rgba(255,255,255,0.14); border-radius: 18px; box-shadow: 0 16px 48px rgba(0,0,0,.5);
+  color: var(--primary-text-color); font-family: var(--ha-font-family-body, Roboto, sans-serif); animation: fade .18s ease; }
+.top { display: flex; align-items: center; gap: 8px; padding: 12px 14px 12px 18px; border-bottom: 1px solid var(--mc-line); flex: none; }
+.top h2 { flex: 1; margin: 0; font-size: 1.15rem; font-weight: 500; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ibtn { width: 40px; height: 40px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.ibtn:hover { background: var(--mc-soft); }
+.ibtn ha-icon { --mdc-icon-size: 22px; }
+.pill { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; border-radius: 18px; background: var(--mc-accent); color: #fff; font-weight: 500; flex: none; }
+.pill ha-icon { --mdc-icon-size: 18px; }
+.pill:hover { filter: brightness(1.1); }
+.pill:disabled { opacity: .45; filter: none; cursor: default; }
+.body { flex: 1; display: flex; min-height: 0; }
+.list { width: 300px; flex: none; border-right: 1px solid var(--mc-line); overflow-y: auto; padding: 6px; }
+.pane { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px; border-radius: 12px; text-align: left; }
+.row:hover { background: var(--mc-soft); }
+.row.sel { background: color-mix(in srgb, var(--mc-accent) 22%, transparent); }
+.av { width: 40px; height: 40px; border-radius: 50%; flex: none; display: flex; align-items: center; justify-content: center;
+  background: color-mix(in srgb, var(--mc-accent) 22%, transparent); color: var(--mc-accent); }
+.av.ch { background: color-mix(in srgb, #26a69a 22%, transparent); color: #4db6ac; }
+.av ha-icon { --mdc-icon-size: 22px; }
+.rt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.rn { display: flex; gap: 8px; align-items: baseline; }
+.rn b { flex: 1; min-width: 0; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rn small { color: var(--secondary-text-color); font-size: 12px; flex: none; }
+.rp { display: flex; gap: 8px; align-items: center; color: var(--secondary-text-color); font-size: 13px; }
+.rp span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row.new .rp span { color: var(--primary-text-color); }
+.row.new .rn b { font-weight: 700; }
+.cnt { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--mc-accent); color: #fff; font-size: 12px; font-weight: 600; line-height: 20px; text-align: center; flex: none; }
+.cnt.quiet { background: rgba(255,255,255,0.18); }
+.sect { padding: 14px 10px 6px; font-size: 12px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: var(--secondary-text-color); }
+.empty { margin: auto; padding: 24px; text-align: center; color: var(--secondary-text-color); max-width: 360px; line-height: 1.5; }
+.empty ha-icon { --mdc-icon-size: 48px; opacity: .5; display: block; margin: 0 auto 10px; }
+.thead { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--mc-line); flex: none; }
+.thead .rt b { font-weight: 500; }
+.thead .rt small { color: var(--secondary-text-color); font-size: 12px; }
+.msgs { flex: 1; overflow-y: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.m { max-width: 78%; display: flex; flex-direction: column; gap: 3px; align-self: flex-start; }
+.m.out { align-self: flex-end; align-items: flex-end; }
+.who { font-size: 12px; color: #4db6ac; font-weight: 500; padding: 0 4px; }
+.bub { padding: 9px 13px; border-radius: 16px 16px 16px 4px; background: rgba(255,255,255,0.08); border: 0.5px solid rgba(255,255,255,0.1);
+  white-space: pre-wrap; word-break: break-word; line-height: 1.4; }
+.m.out .bub { border-radius: 16px 16px 4px 16px; background: color-mix(in srgb, var(--mc-accent) 70%, transparent); border-color: transparent; color: #fff; }
+.m.unread .bub { border-color: color-mix(in srgb, var(--mc-accent) 70%, transparent); }
+.m.pending .bub { opacity: .7; }
+.m.failed .bub { background: color-mix(in srgb, var(--error-color, #db4437) 45%, transparent); }
+.meta { font-size: 11px; color: var(--secondary-text-color); padding: 0 4px; }
+.m.failed .meta { color: var(--error-color, #db4437); }
+.compose { flex: none; border-top: 1px solid var(--mc-line); padding: 10px 12px 12px; display: flex; gap: 10px; align-items: flex-end; }
+.compose textarea { flex: 1; resize: none; min-height: 44px; max-height: 140px; padding: 11px 14px; border-radius: 22px; border: 1px solid var(--mc-line);
+  background: rgba(0,0,0,0.25); color: var(--primary-text-color); font: inherit; line-height: 1.4; }
+.compose .side { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.compose small { font-size: 11px; color: var(--secondary-text-color); }
+.compose small.over { color: var(--error-color, #db4437); font-weight: 600; }
+.send { width: 44px; height: 44px; border-radius: 50%; background: var(--mc-accent); color: #fff; display: flex; align-items: center; justify-content: center; }
+.send:disabled { opacity: .4; cursor: default; }
+.send ha-icon { --mdc-icon-size: 22px; }
+.search { margin: 10px 12px 4px; display: flex; align-items: center; gap: 8px; padding: 0 12px; height: 42px; border-radius: 21px; border: 1px solid var(--mc-line); background: rgba(0,0,0,0.25); }
+.search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--primary-text-color); font: inherit; }
+.picker { flex: 1; overflow-y: auto; padding: 0 6px 10px; }
+.hint { padding: 6px 10px 12px; font-size: 12px; color: var(--secondary-text-color); line-height: 1.45; }
+.tag { font-size: 11px; padding: 1px 7px; border-radius: 8px; background: rgba(255,255,255,0.12); color: var(--secondary-text-color); flex: none; }
+.err { margin: 8px 14px 0; padding: 8px 12px; border-radius: 10px; background: color-mix(in srgb, var(--error-color, #db4437) 22%, transparent); font-size: 13px; }
+.backbtn { display: none; }
+@media (max-width: 720px) {
+  .dlg { left: 0; top: 0; transform: none; width: 100vw; height: 100%; border-radius: 0; border: 0;
+    padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
+  .list { width: 100%; border-right: 0; }
+  .body.thread .list, .body.picking .list { display: none; }
+  .body.home .pane { display: none; }
+  .backbtn { display: inline-flex; }
+  .m { max-width: 88%; }
+}
+@keyframes fade { from { opacity: 0; } }
+`;
+
+class MessageCenter {
+  static current = null;
+
+  /** opts: { conversation: key } to open a thread, { compose: true } to pick a recipient. */
+  static open(opts = {}) {
+    if (!MessageCenter.current) MessageCenter.current = new MessageCenter();
+    MessageCenter.current.show(opts);
+  }
+
+  constructor() {
+    this.el = document.createElement("div");
+    this.el.attachShadow({ mode: "open" });
+    this.sel = null;          // open conversation key
+    this.picking = false;     // choosing a recipient
+    this.messages = [];
+    this.pending = [];        // messages being sent: {text, ts, key, pending, error}
+    this.dir = { groups: [], people: [] };
+    this.filter = "";
+    this.error = null;
+    this.drafts = {};
+    this._onHub = () => this._hubChanged();
+    this._key = (ev) => ev.key === "Escape" && this.close();
+  }
+
+  show(opts) {
+    if (!this.el.isConnected) {
+      this.el.shadowRoot.innerHTML = `<style>${POP_CSS}</style><div class="back"></div>
+        <div class="dlg" role="dialog" aria-modal="true" aria-label="Messages"></div>`;
+      this.el.shadowRoot.querySelector(".back").onclick = () => this.close();
+      document.body.appendChild(this.el);
+      hub.listeners.add(this._onHub);
+      window.addEventListener("keydown", this._key);
+      hub.reload();
+    }
+    this.error = null;
+    if (opts.compose) {
+      this.picking = true;
+      this.sel = null;
+      this._loadDirectory();
+    } else if (opts.conversation) {
+      this._select(opts.conversation);
+      return;
+    } else if (!this.sel && window.innerWidth > 720) {
+      const first = (hub.data?.conversations || [])[0];
+      if (first) { this._select(first.key); return; }
+    }
+    this.render();
+  }
+
+  close() {
+    hub.listeners.delete(this._onHub);
+    window.removeEventListener("keydown", this._key);
+    this.el.remove();
+    MessageCenter.current = null;
+  }
+
+  get hass() {
+    return hub.hass;
+  }
+
+  async _hubChanged() {
+    if (this.sel) await this._loadMessages(false);
+    this.render();
+  }
+
+  async _select(key) {
+    this.picking = false;
+    this.sel = key;
+    this.error = null;
+    this.messages = [];
+    this.render();
+    await this._loadMessages(true);
+    this.render(true);
+  }
+
+  async _loadMessages(scroll) {
+    const key = this.sel;
+    if (!key || !this.hass) return;
+    try {
+      const res = await this.hass.callWS({ type: `${DOMAIN}/messages`, conversation: key });
+      if (key !== this.sel) return;
+      this.readUpTo = res.read;
+      this.messages = res.messages || [];
+      // A pending message is done once the same text shows up as one of your stored messages.
+      this.pending = this.pending.filter((p) => p.error || !this.messages.some((m) => m.out && m.text === p.text && m.ts >= p.ts - 30));
+      if (res.conversation && res.conversation.unread) {
+        await this.hass.callWS({ type: `${DOMAIN}/mark_read`, conversation: key });
+      }
+    } catch (e) {
+      this.error = e.message || String(e);
+    }
+    if (scroll) this._scroll = true;
+  }
+
+  async _loadDirectory() {
+    const entry_id = hub.data?.meshcore_entry_id;
+    const data = entry_id ? { entry_id } : {};
+    try {
+      const [c, ch] = await Promise.all([
+        this.hass.callWS({ type: "call_service", domain: "meshcore", service: "get_contacts", service_data: data, return_response: true }),
+        this.hass.callWS({ type: "call_service", domain: "meshcore", service: "get_channels", service_data: data, return_response: true }),
+      ]);
+      this.dir = recipients(c.response?.contacts, ch.response?.channels);
+    } catch (e) {
+      this.error = `Could not load your contacts: ${e.message || e}`;
+    }
+    this.render();
+  }
+
+  _nameFor(key) {
+    const conv = hub.conv(key);
+    if (conv?.name) return conv.name;
+    const r = [...this.dir.groups, ...this.dir.people].find((x) => x.key === key);
+    if (r) return r.name;
+    return key.startsWith("ch:") ? `Channel ${key.slice(3)}` : key.slice(3, 11);
+  }
+
+  async _send(text) {
+    const key = this.sel;
+    text = text.trim();
+    if (!key || !text) return;
+    const p = { key, text, ts: Date.now() / 1000, out: true, pending: true };
+    this.pending.push(p);
+    this.drafts[key] = "";
+    this._scroll = true;
+    this.render();
+    const entry_id = hub.data?.meshcore_entry_id;
+    const base = entry_id ? { entry_id } : {};
+    try {
+      if (key.startsWith("ch:")) {
+        await this.hass.callService("meshcore", "send_channel_message", { ...base, channel_idx: Number(key.slice(3)), message: text });
+      } else {
+        await this.hass.callService("meshcore", "send_message", { ...base, pubkey_prefix: key.slice(3), message: text });
+      }
+    } catch (e) {
+      p.error = e.message || String(e);
+    }
+    this.render();
+  }
+
+  /* ---------------- rendering ---------------- */
+
+  render(scroll = false) {
+    const root = this.el.shadowRoot;
+    const dlg = root.querySelector(".dlg");
+    if (!dlg) return;
+    const ta = root.querySelector("textarea");
+    if (ta && this.sel) this.drafts[this.sel] = ta.value;
+    const focused = root.activeElement === ta;
+    const caret = focused ? [ta.selectionStart, ta.selectionEnd] : null;
+    const searchFocused = root.activeElement?.matches?.(".search input");
+    const msgsEl = root.querySelector(".msgs");
+    const nearBottom = msgsEl ? msgsEl.scrollHeight - msgsEl.scrollTop - msgsEl.clientHeight < 60 : true;
+
+    const mode = this.picking ? "picking" : this.sel ? "thread" : "home";
+    const title = this.picking ? "New message" : "Messages";
+    dlg.innerHTML = `
+      <div class="top">
+        <button class="ibtn backbtn" data-back aria-label="Back" ${mode === "home" ? "hidden" : ""}><ha-icon icon="mdi:arrow-left"></ha-icon></button>
+        <h2>${title}</h2>
+        ${this.picking ? "" : `<button class="pill" data-new><ha-icon icon="mdi:pencil"></ha-icon>New message</button>`}
+        <button class="ibtn" data-close aria-label="Close"><ha-icon icon="mdi:close"></ha-icon></button>
+      </div>
+      ${this.error ? `<div class="err">${esc(this.error)}</div>` : ""}
+      <div class="body ${mode}">
+        <div class="list">${this._listHtml()}</div>
+        <div class="pane">${this.picking ? this._pickerHtml() : this.sel ? this._threadHtml() : this._welcomeHtml()}</div>
+      </div>`;
+    this._wire(root);
+
+    const newTa = root.querySelector("textarea");
+    if (newTa) {
+      newTa.value = this.drafts[this.sel] || "";
+      this._sizeTa(newTa);
+      this._updateCounter();
+      if (focused || scroll) newTa.focus();
+      if (caret) newTa.setSelectionRange(caret[0], caret[1]);
+    }
+    if (searchFocused) {
+      const s = root.querySelector(".search input");
+      s.focus();
+      s.setSelectionRange(s.value.length, s.value.length);
+    }
+    const m = root.querySelector(".msgs");
+    if (m && (this._scroll || scroll || nearBottom)) m.scrollTop = m.scrollHeight;
+    this._scroll = false;
+  }
+
+  _listHtml() {
+    const convs = hub.data?.conversations || [];
+    if (!convs.length) {
+      return `<div class="empty"><ha-icon icon="mdi:message-outline"></ha-icon>No messages yet.<br>Messages your radio receives show up here.</div>`;
+    }
+    const now = Date.now() / 1000;
+    return convs.map((c) => {
+      const ch = c.type === "channel";
+      const n = c.unread || 0;
+      return `<button class="row ${c.key === this.sel ? "sel" : ""} ${n && c.notifies ? "new" : ""}" data-conv="${esc(c.key)}">
+        <span class="av ${ch ? "ch" : ""}"><ha-icon icon="${ch ? "mdi:account-group" : "mdi:account"}"></ha-icon></span>
+        <span class="rt">
+          <span class="rn"><b>${esc(c.name || this._nameFor(c.key))}</b><small>${c.last_ts ? esc(fmtTime(c.last_ts, now)) : ""}</small></span>
+          <span class="rp"><span>${esc(preview(c))}</span>${n ? `<span class="cnt ${c.notifies ? "" : "quiet"}">${n > 99 ? "99+" : n}</span>` : ""}</span>
+        </span></button>`;
+    }).join("");
+  }
+
+  _welcomeHtml() {
+    return `<div class="empty"><ha-icon icon="mdi:forum-outline"></ha-icon>Pick a conversation, or start a new one with <b>New message</b>.</div>`;
+  }
+
+  _threadHtml() {
+    const key = this.sel;
+    const ch = key.startsWith("ch:");
+    const now = Date.now() / 1000;
+    const all = [...this.messages, ...this.pending.filter((p) => p.key === key)];
+    const body = all.length
+      ? all.map((m) => {
+          const cls = ["m", m.out ? "out" : "", m.pending ? (m.error ? "failed" : "pending") : "", !m.out && m.id > (this.readUpTo ?? Infinity) ? "unread" : ""].join(" ");
+          const who = ch && !m.out && m.from ? `<span class="who">${esc(m.from)}</span>` : "";
+          const extra = !m.out && typeof m.hops === "number" ? ` · ${m.hops ? `${m.hops} hop${m.hops === 1 ? "" : "s"}` : "direct"}` : "";
+          const meta = m.out ? `${esc(fmtTime(m.ts, now))} · ${esc(deliveryText(m, ch))}` : `${esc(fmtTime(m.ts, now))}${extra}`;
+          return `<div class="${cls}">${who}<div class="bub">${esc(m.text)}</div><span class="meta">${meta}</span></div>`;
+        }).join("")
+      : `<div class="empty">No messages here yet. Say hello!</div>`;
+    const sub = ch ? (key === "ch:0" ? "Group · everyone on the mesh can read this" : "Group") : "Direct message";
+    return `<div class="thead">
+        <span class="av ${ch ? "ch" : ""}"><ha-icon icon="${ch ? "mdi:account-group" : "mdi:account"}"></ha-icon></span>
+        <span class="rt"><b>${esc(this._nameFor(key))}</b><small>${sub}</small></span>
+      </div>
+      <div class="msgs" aria-live="polite">${body}</div>
+      <div class="compose">
+        <textarea rows="1" placeholder="Message ${esc(this._nameFor(key))}" aria-label="Message"></textarea>
+        <span class="side"><button class="send" data-send aria-label="Send"><ha-icon icon="mdi:send"></ha-icon></button><small data-count></small></span>
+      </div>`;
+  }
+
+  _pickerHtml() {
+    const f = this.filter.trim().toLowerCase();
+    const match = (r) => !f || r.name.toLowerCase().includes(f);
+    const row = (r) => `<button class="row" data-pick="${esc(r.key)}">
+        <span class="av ${r.type === "channel" ? "ch" : ""}"><ha-icon icon="${r.type === "channel" ? "mdi:account-group" : r.room ? "mdi:forum" : "mdi:account"}"></ha-icon></span>
+        <span class="rt"><span class="rn"><b>${esc(r.name)}</b>${r.room ? `<span class="tag">Room</span>` : ""}${r.type === "direct" && !r.added ? `<span class="tag">Heard nearby</span>` : ""}</span></span></button>`;
+    const groups = this.dir.groups.filter(match);
+    const people = this.dir.people.filter(match);
+    return `<label class="search"><ha-icon icon="mdi:magnify"></ha-icon><input type="search" placeholder="Search people and groups" value="${esc(this.filter)}" aria-label="Search"></label>
+      <div class="picker">
+        <div class="sect">Groups</div>
+        ${groups.length ? groups.map(row).join("") : `<div class="hint">No groups found.</div>`}
+        <div class="sect">People</div>
+        ${people.length ? people.map(row).join("") : `<div class="hint">No people yet. Other MeshCore radios show up here once your radio has heard them.</div>`}
+      </div>`;
+  }
+
+  _wire(root) {
+    root.querySelector("[data-close]").onclick = () => this.close();
+    const back = root.querySelector("[data-back]");
+    if (back) back.onclick = () => { this.picking = false; this.sel = null; this.error = null; this.render(); };
+    const nw = root.querySelector("[data-new]");
+    if (nw) nw.onclick = () => { this.picking = true; this.sel = null; this.filter = ""; this.error = null; this.render(); this._loadDirectory(); };
+    for (const b of root.querySelectorAll("[data-conv]")) b.onclick = () => this._select(b.dataset.conv);
+    for (const b of root.querySelectorAll("[data-pick]")) b.onclick = () => this._select(b.dataset.pick);
+    const search = root.querySelector(".search input");
+    if (search) search.oninput = () => { this.filter = search.value; this.render(); };
+    const ta = root.querySelector("textarea");
+    const send = root.querySelector("[data-send]");
+    if (ta && send) {
+      ta.oninput = () => { this.drafts[this.sel] = ta.value; this._sizeTa(ta); this._updateCounter(); };
+      ta.onkeydown = (ev) => {
+        if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) {
+          ev.preventDefault();
+          if (!send.disabled) this._send(ta.value);
+        }
+      };
+      send.onclick = () => this._send(ta.value);
+    }
+  }
+
+  _sizeTa(ta) {
+    ta.style.height = "auto";
+    ta.style.height = `${Math.min(140, ta.scrollHeight + 2)}px`;
+  }
+
+  _updateCounter() {
+    const root = this.el.shadowRoot;
+    const ta = root.querySelector("textarea");
+    const count = root.querySelector("[data-count]");
+    const send = root.querySelector("[data-send]");
+    if (!ta || !count || !send) return;
+    const limit = byteLimit(this.sel, hub.radioName());
+    const used = byteLength(ta.value.trim());
+    count.textContent = `${used}/${limit}`;
+    count.classList.toggle("over", used > limit);
+    count.title = "MeshCore messages are short: this counts bytes (an emoji takes 4).";
+    send.disabled = !used || used > limit;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Visual editors                                                      */
+/* ------------------------------------------------------------------ */
+
+class FormEditor extends Base {
+  setConfig(config) {
+    this._config = config;
+    this._render();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    this._render();
+  }
+
+  _render() {
+    if (!this._hass || !this._config) return;
+    if (!this._form) {
+      this._form = document.createElement("ha-form");
+      this._form.computeLabel = (s) => this.constructor.labels[s.name];
+      this._form.addEventListener("value-changed", (ev) => {
+        this.dispatchEvent(new CustomEvent("config-changed", { detail: { config: ev.detail.value }, bubbles: true, composed: true }));
+      });
+      this.appendChild(this._form);
+    }
+    this._form.hass = this._hass;
+    this._form.data = this._config;
+    this._form.schema = this.constructor.schema;
+  }
+}
+
+const BG_SELECT = { select: { mode: "dropdown", options: [
+  { value: "none", label: "Transparent (like a tile inside a list)" },
+  { value: "glass", label: "Glass card" }] } };
+
+class MeshCoreInboxCardEditor extends FormEditor {
+  static labels = { name: "Name", icon: "Icon (optional)", color: "Colour when there are new messages", background: "Background" };
+  static schema = [
+    { name: "name", selector: { text: {} } },
+    { name: "icon", selector: { icon: {} } },
+    { name: "color", selector: { ui_color: {} } },
+    { name: "background", selector: BG_SELECT },
+  ];
+}
+
+class MeshCoreMessageCenterCardEditor extends FormEditor {
+  static labels = { name: "Name", icon: "Icon", color: "Icon colour", background: "Background" };
+  static schema = [
+    { name: "name", selector: { text: {} } },
+    { name: "icon", selector: { icon: {} } },
+    { name: "color", selector: { ui_color: {} } },
+    { name: "background", selector: BG_SELECT },
+  ];
+}
+
+if (typeof customElements !== "undefined") {
+  const define = (n, c) => customElements.get(n) || customElements.define(n, c);
+  define("meshcore-inbox-card", MeshCoreInboxCard);
+  define("meshcore-message-center-card", MeshCoreMessageCenterCard);
+  define("meshcore-inbox-card-editor", MeshCoreInboxCardEditor);
+  define("meshcore-message-center-card-editor", MeshCoreMessageCenterCardEditor);
+  window.customCards = window.customCards || [];
+  for (const c of [
+    { type: "meshcore-inbox-card", name: "MeshCore Messages (notification)", description: "Shows new MeshCore messages; tap to read and answer them." },
+    { type: "meshcore-message-center-card", name: "MeshCore Message Center", description: "Button that opens the message center to write to a person or a group." },
+  ]) {
+    if (!window.customCards.some((x) => x.type === c.type)) window.customCards.push({ ...c, preview: false });
+  }
+  console.info(`%c MESHCORE-INBOX %c ${VERSION} `, "background:#6a74d3;color:#fff;border-radius:3px 0 0 3px", "background:#333;color:#fff;border-radius:0 3px 3px 0");
+}

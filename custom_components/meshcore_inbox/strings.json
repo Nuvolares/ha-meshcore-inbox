@@ -1,0 +1,76 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "MeshCore Inbox",
+        "description": "Keeps the messages your MeshCore radio receives, counts the new ones and adds a message center to your dashboards. Pick the radio and which group messages should count as new.",
+        "data": {
+          "meshcore_entry_id": "Radio",
+          "notify_channels": "New messages from groups",
+          "keep_messages": "Messages kept per conversation"
+        },
+        "data_description": {
+          "meshcore_entry_id": "The MeshCore radio (set up with the MeshCore integration) whose messages are kept.",
+          "notify_channels": "Direct messages always count as new. Public is a shared channel that strangers write in too, so it is left out by default. All messages are kept either way.",
+          "keep_messages": "Older messages are removed once a conversation has more than this."
+        }
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "MeshCore Inbox is already set up.",
+      "already_configured": "MeshCore Inbox is already set up.",
+      "no_meshcore": "Set up the MeshCore integration with your radio first."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "MeshCore Inbox settings",
+        "data": {
+          "notify_channels": "New messages from groups",
+          "keep_messages": "Messages kept per conversation"
+        },
+        "data_description": {
+          "notify_channels": "Direct messages always count as new. All messages are kept either way.",
+          "keep_messages": "Older messages are removed once a conversation has more than this."
+        }
+      }
+    }
+  },
+  "selector": {
+    "notify": {
+      "options": {
+        "all": "Every group, Public included",
+        "private": "Every group except Public",
+        "none": "None (direct messages only)"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "unread_messages": { "name": "Unread messages" }
+    }
+  },
+  "services": {
+    "mark_read": {
+      "name": "Mark as read",
+      "description": "Marks the messages of one conversation, or of all conversations, as read.",
+      "fields": {
+        "conversation": {
+          "name": "Conversation",
+          "description": "Leave empty for all. A person is dm:<12-character key prefix>, a group is ch:<channel number>, e.g. ch:1."
+        }
+      }
+    },
+    "clear_conversation": {
+      "name": "Delete conversation",
+      "description": "Deletes the stored messages of one conversation from Home Assistant (not from the radio or the mesh).",
+      "fields": {
+        "conversation": {
+          "name": "Conversation",
+          "description": "A person is dm:<12-character key prefix>, a group is ch:<channel number>, e.g. ch:1."
+        }
+      }
+    }
+  }
+}

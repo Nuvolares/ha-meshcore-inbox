@@ -1,0 +1,181 @@
+"""MeshCore Inbox: keeps the messages your MeshCore radio receives, counts the unread ones and serves a message center card.
+
+Works on top of the MeshCore integration (meshcore-dev/meshcore-ha), which talks to the radio.
+This integration listens to its ``meshcore_message`` events and stores every conversation in
+.storage/meshcore_inbox, so the history survives restarts.
+
+Entity: sensor.meshcore_inbox_unread_messages (number of new messages).
+Services: meshcore_inbox.mark_read, meshcore_inbox.clear_conversation.
+Cards (served by this integration): custom:meshcore-inbox-card (notification tile)
+and custom:meshcore-message-center-card (button that opens the message center).
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from pathlib import Path
+from typing import Any
+
+import voluptuous as vol
+
+from homeassistant.components.frontend import add_extra_js_url
+from homeassistant.components.http import StaticPathConfig
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import Event, HomeAssistant, ServiceCall, callback
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.storage import Store
+from homeassistant.helpers.typing import ConfigType
+
+from .const import (
+    CONF_KEEP,
+    CONF_MESHCORE_ENTRY,
+    CONF_NOTIFY,
+    DEFAULT_KEEP,
+    DOMAIN,
+    EVENT_CHANGED,
+    EVENT_DELIVERY,
+    EVENT_MESSAGE,
+    FRONTEND_FILE,
+    FRONTEND_URL,
+    MESHCORE_DOMAIN,
+    PLATFORMS,
+    STORAGE_KEY,
+    STORAGE_VERSION,
+    VERSION,
+)
+from .inbox import NOTIFY_PRIVATE, Inbox
+from .websocket import async_register_websocket
+
+_LOGGER = logging.getLogger(__name__)
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+SIGNAL_UPDATE = f"{DOMAIN}_update"
+SAVE_DELAY = 5
+
+
+class InboxController:
+    """The inbox of one config entry plus its storage."""
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+        self.hass = hass
+        self.entry = entry
+        self.store: Store = Store(hass, STORAGE_VERSION, STORAGE_KEY)
+        self.inbox = Inbox()
+        self.revision = 0
+
+    @property
+    def meshcore_entry_id(self) -> str | None:
+        return self.entry.data.get(CONF_MESHCORE_ENTRY)
+
+    async def async_load(self) -> None:
+        data = await self.store.async_load()
+        opts = self.entry.options
+        self.inbox = Inbox.from_dict(
+            data, keep=int(opts.get(CONF_KEEP, DEFAULT_KEEP)), notify=opts.get(CONF_NOTIFY, NOTIFY_PRIVATE)
+        )
+
+    @callback
+    def changed(self) -> None:
+        """Save soon, refresh the sensor and tell open message centers to reload."""
+        self.revision += 1
+        self.store.async_delay_save(self.inbox.to_dict, SAVE_DELAY)
+        async_dispatcher_send(self.hass, SIGNAL_UPDATE)
+        self.hass.bus.async_fire(EVENT_CHANGED, {"revision": self.revision})
+
+    def _ours(self, event: Event) -> bool:
+        want = self.meshcore_entry_id
+        return not want or event.data.get("entry_id") in (None, want)
+
+    @callback
+    def handle_message(self, event: Event) -> None:
+        if not self._ours(event):
+            return
+        if self.inbox.add_event(dict(event.data), time.time()) is not None:
+            self.changed()
+
+    @callback
+    def handle_delivery(self, event: Event) -> None:
+        if not self._ours(event) or not event.data.get("outgoing"):
+            return
+        if self.inbox.update_delivery(dict(event.data)):
+            self.changed()
+
+
+def get_controller(hass: HomeAssistant) -> InboxController:
+    ctl = hass.data.get(DOMAIN)
+    if ctl is None:
+        raise ServiceValidationError("MeshCore Inbox is not set up")
+    return ctl
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Serve the cards, register the websocket API and the services (once per HA start)."""
+    path = Path(__file__).parent / "frontend" / FRONTEND_FILE
+    await hass.http.async_register_static_paths([StaticPathConfig(FRONTEND_URL, str(path), False)])
+    add_extra_js_url(hass, f"{FRONTEND_URL}?v={VERSION}")
+    async_register_websocket(hass)
+
+    async def mark_read(call: ServiceCall) -> None:
+        ctl = get_controller(hass)
+        if ctl.inbox.mark_read(call.data.get("conversation")):
+            ctl.changed()
+
+    async def clear_conversation(call: ServiceCall) -> None:
+        ctl = get_controller(hass)
+        if ctl.inbox.remove(call.data["conversation"]):
+            ctl.changed()
+
+    hass.services.async_register(
+        DOMAIN, "mark_read", mark_read, vol.Schema({vol.Optional("conversation"): cv.string})
+    )
+    hass.services.async_register(
+        DOMAIN, "clear_conversation", clear_conversation, vol.Schema({vol.Required("conversation"): cv.string})
+    )
+    return True
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    ctl = InboxController(hass, entry)
+    await ctl.async_load()
+    hass.data[DOMAIN] = ctl
+    entry.async_on_unload(hass.bus.async_listen(EVENT_MESSAGE, ctl.handle_message))
+    entry.async_on_unload(hass.bus.async_listen(EVENT_DELIVERY, ctl.handle_delivery))
+    entry.async_on_unload(entry.add_update_listener(_options_updated))
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    return True
+
+
+async def _options_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    await hass.config_entries.async_reload(entry.entry_id)
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    ctl: InboxController | None = hass.data.get(DOMAIN)
+    if ok and ctl is not None:
+        await ctl.store.async_save(ctl.inbox.to_dict())
+        hass.data.pop(DOMAIN, None)
+    return ok
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Deleting the integration also deletes the stored messages."""
+    await Store(hass, STORAGE_VERSION, STORAGE_KEY).async_remove()
+
+
+def public_state(ctl: InboxController) -> dict[str, Any]:
+    """What the message center card loads."""
+    radio_name = None
+    coordinator = (ctl.hass.data.get(MESHCORE_DOMAIN) or {}).get(ctl.meshcore_entry_id or "")
+    if coordinator is not None:
+        api = getattr(coordinator, "api", None)
+        radio_name = getattr(api, "node_name", None) or getattr(coordinator, "name", None)
+    return {
+        "revision": ctl.revision,
+        "meshcore_entry_id": ctl.meshcore_entry_id,
+        "radio_name": radio_name if isinstance(radio_name, str) else None,
+        "notify": ctl.inbox.notify,
+        "conversations": ctl.inbox.summaries(),
+    }
