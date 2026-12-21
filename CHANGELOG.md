@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1 — 2026-12-21
+
+- Passes the Home Assistant (hassfest) and HACS validation checks: clearer action field descriptions, repository topics, and the test setup fixed for newer Python versions. No change in how it works.
+
 ## 0.2.0 — 2026-12-21
 
 - The message center shows the name you send under ("You appear as …"). Administrators can change it there: the radio is renamed and announces the new name right away.

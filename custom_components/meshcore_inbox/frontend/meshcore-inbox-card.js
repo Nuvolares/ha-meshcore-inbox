@@ -18,7 +18,7 @@
  * through the MeshCore integration's own actions (meshcore.send_message / send_channel_message).
  */
 
-const VERSION = "0.2.0";
+const VERSION = "0.2.1";
 const DOMAIN = "meshcore_inbox";
 const ENTITY = "sensor.meshcore_inbox_unread_messages";
 const TEXT_MAX_BYTES = 160; // MeshCore firmware MAX_TEXT_LEN
