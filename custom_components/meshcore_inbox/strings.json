@@ -7,12 +7,14 @@
         "data": {
           "meshcore_entry_id": "Radio",
           "notify_channels": "New messages from groups",
-          "keep_messages": "Messages kept per conversation"
+          "keep_messages": "Messages kept per conversation",
+          "auto_add_people": "Add people to the radio automatically"
         },
         "data_description": {
           "meshcore_entry_id": "The MeshCore radio (set up with the MeshCore integration) whose messages are kept.",
           "notify_channels": "Direct messages always count as new. Public is a shared channel that strangers write in too, so it is left out by default. All messages are kept either way.",
-          "keep_messages": "Older messages are removed once a conversation has more than this."
+          "keep_messages": "Older messages are removed once a conversation has more than this.",
+          "auto_add_people": "The radio can only read direct messages from people saved on it. When on, everyone whose radio announces itself is saved on yours, so they can write to you. When off, a person is saved when you first write to them."
         }
       }
     },
@@ -28,11 +30,13 @@
         "title": "MeshCore Inbox settings",
         "data": {
           "notify_channels": "New messages from groups",
-          "keep_messages": "Messages kept per conversation"
+          "keep_messages": "Messages kept per conversation",
+          "auto_add_people": "Add people to the radio automatically"
         },
         "data_description": {
           "notify_channels": "Direct messages always count as new. All messages are kept either way.",
-          "keep_messages": "Older messages are removed once a conversation has more than this."
+          "keep_messages": "Older messages are removed once a conversation has more than this.",
+          "auto_add_people": "The radio can only read direct messages from people saved on it. When on, everyone whose radio announces itself is saved on yours, so they can write to you. When off, a person is saved when you first write to them."
         }
       }
     }
@@ -48,7 +52,9 @@
   },
   "entity": {
     "sensor": {
-      "unread_messages": { "name": "Unread messages" }
+      "unread_messages": {
+        "name": "Unread messages"
+      }
     }
   },
   "services": {

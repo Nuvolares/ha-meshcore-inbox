@@ -11,6 +11,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 
 from .const import DOMAIN
+from .contacts import all_contacts, coordinator_for, find_contact, prefix_of, refresh_radio_contacts
 
 
 def _ctl(hass: HomeAssistant):
@@ -24,6 +25,7 @@ def async_register_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_mark_read)
     websocket_api.async_register_command(hass, ws_set_name)
     websocket_api.async_register_command(hass, ws_advertise)
+    websocket_api.async_register_command(hass, ws_connect)
 
 
 async def _radio_command(hass: HomeAssistant, command: str) -> Any:
@@ -49,6 +51,39 @@ def _failed(response: Any) -> str | None:
         detail = response.get("detail")
         return f"{response['error']}{f' ({detail})' if detail else ''}"
     return None
+
+
+async def save_contact(hass: HomeAssistant, prefix: str) -> str | None:
+    """Save a heard person on the radio (if not saved yet). Returns an error text or None."""
+    ctl = _ctl(hass)
+    coordinator = coordinator_for(hass, ctl.meshcore_entry_id if ctl else None)
+    if coordinator is None:
+        return "the MeshCore integration is not loaded"
+    contact = find_contact(all_contacts(coordinator), prefix)
+    if contact is None:
+        return "your radio has not heard this person announce themselves"
+    if contact.get("added_to_node") is not False:
+        return None
+    err = _failed(await _radio_command(hass, f"add_contact {prefix_of(contact)}"))
+    if err is None:
+        await refresh_radio_contacts(coordinator)
+    return err
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/connect", vol.Required("pubkey_prefix"): vol.All(str, vol.Length(min=12, max=64))}
+)
+@websocket_api.async_response
+async def ws_connect(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Make sure a person is saved on the radio before writing to them."""
+    try:
+        err = await save_contact(hass, msg["pubkey_prefix"][:12])
+    except Exception as ex:  # noqa: BLE001
+        err = str(ex)
+    if err:
+        connection.send_error(msg["id"], "failed", f"Could not add this person to your radio: {err}")
+        return
+    connection.send_result(msg["id"], {})
 
 
 @websocket_api.websocket_command(

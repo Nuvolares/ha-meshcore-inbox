@@ -9,6 +9,7 @@ import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
 from homeassistant.core import callback
 from homeassistant.helpers.selector import (
+    BooleanSelector,
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
@@ -17,8 +18,25 @@ from homeassistant.helpers.selector import (
     SelectSelectorMode,
 )
 
-from .const import CONF_KEEP, CONF_MESHCORE_ENTRY, CONF_NOTIFY, DEFAULT_KEEP, DOMAIN, MESHCORE_DOMAIN
+from .const import (
+    CONF_AUTO_ADD,
+    CONF_KEEP,
+    CONF_MESHCORE_ENTRY,
+    CONF_NOTIFY,
+    DEFAULT_AUTO_ADD,
+    DEFAULT_KEEP,
+    DOMAIN,
+    MESHCORE_DOMAIN,
+)
 from .inbox import NOTIFY_CHOICES, NOTIFY_PRIVATE
+
+
+def _options(user_input: dict[str, Any]) -> dict[str, Any]:
+    return {
+        CONF_NOTIFY: user_input[CONF_NOTIFY],
+        CONF_KEEP: int(user_input[CONF_KEEP]),
+        CONF_AUTO_ADD: bool(user_input.get(CONF_AUTO_ADD, DEFAULT_AUTO_ADD)),
+    }
 
 
 def _options_schema(current: dict[str, Any]) -> vol.Schema:
@@ -30,6 +48,7 @@ def _options_schema(current: dict[str, Any]) -> vol.Schema:
             vol.Required(CONF_KEEP, default=current.get(CONF_KEEP, DEFAULT_KEEP)): NumberSelector(
                 NumberSelectorConfig(min=10, max=1000, step=10, mode=NumberSelectorMode.BOX)
             ),
+            vol.Required(CONF_AUTO_ADD, default=current.get(CONF_AUTO_ADD, DEFAULT_AUTO_ADD)): BooleanSelector(),
         }
     )
 
@@ -47,7 +66,7 @@ class MeshCoreInboxConfigFlow(ConfigFlow, domain=DOMAIN):
             return self.async_create_entry(
                 title="MeshCore Inbox",
                 data={CONF_MESHCORE_ENTRY: user_input[CONF_MESHCORE_ENTRY]},
-                options={CONF_NOTIFY: user_input[CONF_NOTIFY], CONF_KEEP: int(user_input[CONF_KEEP])},
+                options=_options(user_input),
             )
         schema = vol.Schema(
             {
@@ -70,7 +89,5 @@ class MeshCoreInboxConfigFlow(ConfigFlow, domain=DOMAIN):
 class MeshCoreInboxOptionsFlow(OptionsFlow):
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is not None:
-            return self.async_create_entry(
-                data={CONF_NOTIFY: user_input[CONF_NOTIFY], CONF_KEEP: int(user_input[CONF_KEEP])}
-            )
+            return self.async_create_entry(data=_options(user_input))
         return self.async_show_form(step_id="init", data_schema=_options_schema(dict(self.config_entry.options)))

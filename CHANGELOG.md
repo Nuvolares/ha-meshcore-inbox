@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0 — 2026-12-21
+
+- Tap the sender's name on a group message: **Message privately** if your radio knows that person, otherwise **Ask to connect**, which announces you and writes a short request to them in the group for you to send. **Mention** adds @[name] to your message.
+- People your radio hears are now saved on the radio automatically (new setting, on by default). The MeshCore integration only lists them in Home Assistant, but the radio can only read direct messages from people saved on it, so their messages to you were lost.
+- Writing to a person who was only heard nearby saves them on the radio first, so the message really goes out.
+
 ## 0.2.1 — 2026-12-21
 
 - Passes the Home Assistant (hassfest) and HACS validation checks: clearer action field descriptions, repository topics, and the test setup fixed for newer Python versions. No change in how it works.

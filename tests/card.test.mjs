@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { byteLength, byteLimit, deliveryText, dmKey, esc, fmtTime, preview, recipients, tileState } from "../custom_components/meshcore_inbox/frontend/meshcore-inbox-card.js";
+import { askText, byteLength, byteLimit, deliveryText, dmKey, esc, fmtTime, mention, personByName, preview, recipients, tileState } from "../custom_components/meshcore_inbox/frontend/meshcore-inbox-card.js";
 
 test("byte limits follow the firmware", () => {
   assert.equal(byteLength("hé"), 3);
@@ -50,4 +50,15 @@ test("time format", () => {
   const now = Date.UTC(2026, 11, 21, 18, 0) / 1000;
   assert.match(fmtTime(now - 60, now, "en-US"), /\d:\d\d/);
   assert.match(fmtTime(now - 40 * 86400, now, "en-US"), /Nov/);
+});
+
+test("asking a group member to connect", () => {
+  assert.equal(mention("Ann"), "@[Ann] ");
+  // fits a group message even with the longest name on both sides (31 bytes each)
+  const longest = "x".repeat(31);
+  assert.ok(byteLength(askText(longest)) <= byteLimit("ch:0", longest), byteLength(askText(longest)));
+  const people = [{ name: "Ann", key: "dm:aaa", room: false }, { name: "Club", key: "dm:bbb", room: true }];
+  assert.equal(personByName(people, "Ann").key, "dm:aaa");
+  assert.equal(personByName(people, "Club"), null);
+  assert.equal(personByName(people, "Bob"), null);
 });

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 import time
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -26,13 +27,16 @@ from homeassistant.core import Event, HomeAssistant, ServiceCall, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 
 from .const import (
+    CONF_AUTO_ADD,
     CONF_KEEP,
     CONF_MESHCORE_ENTRY,
     CONF_NOTIFY,
+    DEFAULT_AUTO_ADD,
     DEFAULT_KEEP,
     DOMAIN,
     EVENT_CHANGED,
@@ -46,13 +50,15 @@ from .const import (
     STORAGE_VERSION,
     VERSION,
 )
+from .contacts import all_contacts, coordinator_for, prefix_of, unsaved_people
 from .inbox import NOTIFY_PRIVATE, Inbox
-from .websocket import async_register_websocket
+from .websocket import async_register_websocket, save_contact
 
 _LOGGER = logging.getLogger(__name__)
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 SIGNAL_UPDATE = f"{DOMAIN}_update"
 SAVE_DELAY = 5
+SAVE_PEOPLE_EVERY = timedelta(minutes=1)
 
 
 class InboxController:
@@ -64,6 +70,8 @@ class InboxController:
         self.store: Store = Store(hass, STORAGE_VERSION, STORAGE_KEY)
         self.inbox = Inbox()
         self.revision = 0
+        self._tried: set[str] = set()
+        self._saving = False
 
     @property
     def meshcore_entry_id(self) -> str | None:
@@ -101,6 +109,31 @@ class InboxController:
             return
         if self.inbox.update_delivery(dict(event.data)):
             self.changed()
+
+    async def async_save_people(self, _now: Any = None) -> None:
+        """Save people the radio heard on the radio, so their direct messages can be read.
+
+        Each person is tried once per start: a radio whose contact table is full refuses, and
+        retrying every minute would only fill the log.
+        """
+        if self._saving:
+            return
+        coordinator = coordinator_for(self.hass, self.meshcore_entry_id)
+        if coordinator is None or not getattr(getattr(coordinator, "api", None), "connected", False):
+            return
+        self._saving = True
+        try:
+            for contact in unsaved_people(all_contacts(coordinator), self._tried):
+                prefix = prefix_of(contact)
+                self._tried.add(prefix)
+                err = await save_contact(self.hass, prefix)
+                name = contact.get("adv_name") or prefix
+                if err:
+                    _LOGGER.warning("Could not add %s to the radio: %s", name, err)
+                else:
+                    _LOGGER.info("Added %s to the radio, so you can message each other", name)
+        finally:
+            self._saving = False
 
 
 def get_controller(hass: HomeAssistant) -> InboxController:
@@ -143,6 +176,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     entry.async_on_unload(hass.bus.async_listen(EVENT_MESSAGE, ctl.handle_message))
     entry.async_on_unload(hass.bus.async_listen(EVENT_DELIVERY, ctl.handle_delivery))
     entry.async_on_unload(entry.add_update_listener(_options_updated))
+    if entry.options.get(CONF_AUTO_ADD, DEFAULT_AUTO_ADD):
+        entry.async_on_unload(async_track_time_interval(hass, ctl.async_save_people, SAVE_PEOPLE_EVERY))
+        entry.async_create_background_task(hass, ctl.async_save_people(), f"{DOMAIN}_save_people")
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 

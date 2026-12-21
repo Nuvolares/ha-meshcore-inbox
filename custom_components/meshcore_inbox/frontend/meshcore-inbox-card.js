@@ -18,7 +18,7 @@
  * through the MeshCore integration's own actions (meshcore.send_message / send_channel_message).
  */
 
-const VERSION = "0.2.1";
+const VERSION = "0.3.0";
 const DOMAIN = "meshcore_inbox";
 const ENTITY = "sensor.meshcore_inbox_unread_messages";
 const TEXT_MAX_BYTES = 160; // MeshCore firmware MAX_TEXT_LEN
@@ -108,6 +108,21 @@ export function recipients(contacts, channels) {
     .sort((a, b) => (b.added - a.added) || a.name.localeCompare(b.name));
   const repeaters = (contacts || []).filter((c) => c && c.type === 2).length;
   return { groups, people, repeaters };
+}
+
+/** A person you can write to whose advertised name is exactly this. */
+export function personByName(people, name) {
+  return (people || []).find((p) => !p.room && p.name === name) || null;
+}
+
+/** How MeshCore apps mention someone in a group. */
+export function mention(name) {
+  return `@[${name}] `;
+}
+
+/** The group message that asks someone to announce themselves, so you can write to them directly. */
+export function askText(name) {
+  return `${mention(name)}I'd like to DM you. I just sent an advert, could you send yours?`;
 }
 
 function colorVar(c) {
@@ -375,7 +390,12 @@ button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px
 .msgs { flex: 1; overflow-y: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
 .m { max-width: 78%; display: flex; flex-direction: column; gap: 3px; align-self: flex-start; }
 .m.out { align-self: flex-end; align-items: flex-end; }
-.who { font-size: 12px; color: #4db6ac; font-weight: 500; padding: 0 4px; }
+.who { font-size: 12px; color: #4db6ac; font-weight: 500; padding: 2px 6px; margin: 0 -2px; border-radius: 8px; align-self: flex-start; text-align: left; }
+.who:hover, .who[aria-expanded="true"] { background: color-mix(in srgb, #4db6ac 18%, transparent); }
+.whoopts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 2px 0 4px; }
+.whoopts .link { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; }
+.whoopts ha-icon { --mdc-icon-size: 16px; }
+.wn { flex-basis: 100%; font-size: 12px; color: var(--secondary-text-color); padding: 0 4px; line-height: 1.4; }
 .bub { padding: 9px 13px; border-radius: 16px 16px 16px 4px; background: rgba(255,255,255,0.08); border: 0.5px solid rgba(255,255,255,0.1);
   white-space: pre-wrap; word-break: break-word; line-height: 1.4; }
 .m.out .bub { border-radius: 16px 16px 4px 16px; background: color-mix(in srgb, var(--mc-accent) 70%, transparent); border-color: transparent; color: #fff; }
@@ -448,6 +468,8 @@ class MessageCenter {
     this.nameDraft = "";
     this.meNote = "";         // short status next to your name ("Name changed", "Announced")
     this.busy = false;
+    this.who = null;          // group message whose sender's options are open: its id
+    this._dirLoaded = false;
     this._onHub = () => this._hubChanged();
     this._key = (ev) => ev.key === "Escape" && this.close();
   }
@@ -498,7 +520,9 @@ class MessageCenter {
     this.sel = key;
     this.error = null;
     this.messages = [];
+    this.who = null;
     this.render();
+    if (key.startsWith("ch:") && !this._dirLoaded) this._loadDirectory();
     await this._loadMessages(true);
     this.render(true);
   }
@@ -531,6 +555,7 @@ class MessageCenter {
         this.hass.callWS({ type: "call_service", domain: "meshcore", service: "get_channels", service_data: data, return_response: true }),
       ]);
       this.dir = recipients(c.response?.contacts, ch.response?.channels);
+      this._dirLoaded = true;
     } catch (e) {
       this.error = `Could not load your contacts: ${e.message || e}`;
     }
@@ -557,6 +582,10 @@ class MessageCenter {
     const entry_id = hub.data?.meshcore_entry_id;
     const base = entry_id ? { entry_id } : {};
     try {
+      if (!key.startsWith("ch:")) {
+        // The radio can only write to people saved on it; this saves a person heard nearby first.
+        await this.hass.callWS({ type: `${DOMAIN}/connect`, pubkey_prefix: key.slice(3) });
+      }
       if (key.startsWith("ch:")) {
         await this.hass.callService("meshcore", "send_channel_message", { ...base, channel_idx: Number(key.slice(3)), message: text });
       } else {
@@ -707,10 +736,13 @@ class MessageCenter {
     const body = all.length
       ? all.map((m) => {
           const cls = ["m", m.out ? "out" : "", m.pending ? (m.error ? "failed" : "pending") : "", !m.out && m.id > (this.readUpTo ?? Infinity) ? "unread" : ""].join(" ");
-          const who = ch && !m.out && m.from ? `<span class="who">${esc(m.from)}</span>` : "";
+          const who = ch && !m.out && m.from
+            ? `<button class="who" data-who="${esc(m.id)}" aria-expanded="${this.who === m.id}" title="Options for ${esc(m.from)}">${esc(m.from)}</button>`
+            : "";
+          const opts = ch && !m.out && m.from && this.who === m.id ? this._whoHtml(m.from) : "";
           const extra = !m.out && typeof m.hops === "number" ? ` · ${m.hops ? `${m.hops} hop${m.hops === 1 ? "" : "s"}` : "direct"}` : "";
           const meta = m.out ? `${esc(fmtTime(m.ts, now))} · ${esc(deliveryText(m, ch))}` : `${esc(fmtTime(m.ts, now))}${extra}`;
-          return `<div class="${cls}">${who}<div class="bub">${esc(m.text)}</div><span class="meta">${meta}</span></div>`;
+          return `<div class="${cls}">${who}${opts}<div class="bub">${esc(m.text)}</div><span class="meta">${meta}</span></div>`;
         }).join("")
       : `<div class="empty">No messages here yet. Say hello!</div>`;
     const sub = ch ? (key === "ch:0" ? "Group · everyone on the mesh can read this" : "Group") : "Direct message";
@@ -723,6 +755,42 @@ class MessageCenter {
         <textarea rows="1" placeholder="Message ${esc(this._nameFor(key))}" aria-label="Message"></textarea>
         <span class="side"><button class="send" data-send aria-label="Send"><ha-icon icon="mdi:send"></ha-icon></button><small data-count></small></span>
       </div>`;
+  }
+
+  /** What you can do with the sender of a group message. */
+  _whoHtml(name) {
+    const person = personByName(this.dir.people, name);
+    const first = person
+      ? `<button class="link strong" data-dm="${esc(person.key)}"><ha-icon icon="mdi:message-lock-outline"></ha-icon>Message privately</button>`
+      : `<button class="link strong" data-ask="${esc(name)}" ${this.busy ? "disabled" : ""} title="Announces you to radios in reach and puts a request for ${esc(name)} in the message box. You send it."><ha-icon icon="mdi:account-plus-outline"></ha-icon>Ask to connect</button>`;
+    const note = person ? "" : `<span class="wn">${this._dirLoaded ? `Your radio has not heard ${esc(name)} announce themselves yet, so you can't write privately.` : "Loading your contacts…"}</span>`;
+    return `<div class="whoopts">${first}<button class="link" data-mention="${esc(name)}">Mention</button>${note}</div>`;
+  }
+
+  async _askToConnect(name) {
+    const key = this.sel;
+    this.who = null;
+    this._setDraft(askText(name));
+    await this._advertise();
+    const ta = this.el.shadowRoot.querySelector("textarea");
+    if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
+  }
+
+  /** Replace the text in the message box (render() keeps whatever the box holds). */
+  _setDraft(text) {
+    this.drafts[this.sel] = text;
+    const ta = this.el.shadowRoot.querySelector("textarea");
+    if (ta) ta.value = text;
+  }
+
+  _mention(name) {
+    const key = this.sel;
+    const cur = this.el.shadowRoot.querySelector("textarea")?.value ?? this.drafts[key] ?? "";
+    this._setDraft(cur.startsWith(mention(name)) ? cur : mention(name) + cur);
+    this.who = null;
+    this.render();
+    const ta = this.el.shadowRoot.querySelector("textarea");
+    if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
   }
 
   _pickerHtml() {
@@ -773,6 +841,12 @@ class MessageCenter {
     if (nw) nw.onclick = () => { this.picking = true; this.sel = null; this.filter = ""; this.error = null; this.render(); this._loadDirectory(); };
     for (const b of root.querySelectorAll("[data-conv]")) b.onclick = () => this._select(b.dataset.conv);
     for (const b of root.querySelectorAll("[data-pick]")) b.onclick = () => this._select(b.dataset.pick);
+    for (const b of root.querySelectorAll("[data-who]")) {
+      b.onclick = () => { const id = Number(b.dataset.who); this.who = this.who === id ? null : id; this.render(); };
+    }
+    for (const b of root.querySelectorAll("[data-dm]")) b.onclick = () => this._select(b.dataset.dm);
+    for (const b of root.querySelectorAll("[data-ask]")) b.onclick = () => this._askToConnect(b.dataset.ask);
+    for (const b of root.querySelectorAll("[data-mention]")) b.onclick = () => this._mention(b.dataset.mention);
     const search = root.querySelector(".search input");
     if (search) search.oninput = () => { this.filter = search.value; this.render(); };
     const ta = root.querySelector("textarea");
