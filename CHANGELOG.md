@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.1 — 2026-12-21
+
+- Fixed: the message center opened as an empty grey screen (it stopped drawing when nothing in it had focus yet).
+- Fixed: the cards now look the same as other glass cards with "frosted glass" style themes, which add their own background layer to every card.
+- Fixed: the new-message count in the conversation list is a small round badge again instead of a long bar.
+
 ## 0.1.0 — 2026-12-21
 
 First release.

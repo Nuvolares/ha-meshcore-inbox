@@ -18,7 +18,7 @@
  * through the MeshCore integration's own actions (meshcore.send_message / send_channel_message).
  */
 
-const VERSION = "0.1.0";
+const VERSION = "0.1.1";
 const DOMAIN = "meshcore_inbox";
 const ENTITY = "sensor.meshcore_inbox_unread_messages";
 const TEXT_MAX_BYTES = 160; // MeshCore firmware MAX_TEXT_LEN
@@ -167,13 +167,16 @@ ha-card {
   border-radius: 18px; --ha-card-border-width: 0px; -webkit-tap-highlight-color: transparent;
   transition: box-shadow .15s ease, border-color .15s ease, transform .1s ease;
 }
+/* !important and no ::before: themes (e.g. card-mod "frosted glass" themes) add their own card background layer */
 ha-card.glass {
-  background: rgba(38, 40, 52, 0.55); backdrop-filter: blur(20px) saturate(1.6); -webkit-backdrop-filter: blur(20px) saturate(1.6);
-  border: 0.5px solid rgba(255,255,255,0.14); box-shadow: 0 8px 32px rgba(0,0,0,0.4), 0 1px 0 rgba(255,255,255,0.06) inset;
+  background: rgba(38, 40, 52, 0.55) !important; backdrop-filter: blur(20px) saturate(1.6) !important; -webkit-backdrop-filter: blur(20px) saturate(1.6) !important;
+  border: 0.5px solid rgba(255,255,255,0.14) !important; border-radius: 18px !important;
+  box-shadow: 0 8px 32px rgba(0,0,0,0.4), 0 1px 0 rgba(255,255,255,0.06) inset !important;
 }
-ha-card.glass:hover { border-color: rgba(106,116,211,0.45); box-shadow: 0 12px 40px rgba(0,0,0,0.5); }
-ha-card.none { background: none; backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: none; border: 0; }
-ha-card:active { transform: scale(0.972); }
+ha-card.glass:hover { border-color: rgba(106,116,211,0.45) !important; box-shadow: 0 12px 40px rgba(0,0,0,0.5) !important; }
+ha-card.none { background: none !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; box-shadow: none !important; border: 0 !important; }
+ha-card::before { content: none !important; background: none !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+ha-card:active { transform: scale(0.972) !important; box-shadow: 0 3px 14px rgba(0,0,0,0.35) !important; }
 .content { height: 100%; box-sizing: border-box; padding: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; }
 .icon { --tc: var(--state-inactive-color, #8a8fa3); position: relative; width: 36px; height: 36px; border-radius: 50%; flex: none; display: flex; align-items: center; justify-content: center;
   background: color-mix(in srgb, var(--tc) 20%, transparent); color: var(--tc); }
@@ -357,8 +360,8 @@ button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px
 .rn b { flex: 1; min-width: 0; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rn small { color: var(--secondary-text-color); font-size: 12px; flex: none; }
 .rp { display: flex; gap: 8px; align-items: center; color: var(--secondary-text-color); font-size: 13px; }
-.rp span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.row.new .rp span { color: var(--primary-text-color); }
+.rp .pv { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row.new .rp .pv { color: var(--primary-text-color); }
 .row.new .rn b { font-weight: 700; }
 .cnt { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--mc-accent); color: #fff; font-size: 12px; font-weight: 600; line-height: 20px; text-align: center; flex: none; }
 .cnt.quiet { background: rgba(255,255,255,0.18); }
@@ -556,7 +559,7 @@ class MessageCenter {
     if (!dlg) return;
     const ta = root.querySelector("textarea");
     if (ta && this.sel) this.drafts[this.sel] = ta.value;
-    const focused = root.activeElement === ta;
+    const focused = !!ta && root.activeElement === ta;
     const caret = focused ? [ta.selectionStart, ta.selectionEnd] : null;
     const searchFocused = root.activeElement?.matches?.(".search input");
     const msgsEl = root.querySelector(".msgs");
@@ -609,7 +612,7 @@ class MessageCenter {
         <span class="av ${ch ? "ch" : ""}"><ha-icon icon="${ch ? "mdi:account-group" : "mdi:account"}"></ha-icon></span>
         <span class="rt">
           <span class="rn"><b>${esc(c.name || this._nameFor(c.key))}</b><small>${c.last_ts ? esc(fmtTime(c.last_ts, now)) : ""}</small></span>
-          <span class="rp"><span>${esc(preview(c))}</span>${n ? `<span class="cnt ${c.notifies ? "" : "quiet"}">${n > 99 ? "99+" : n}</span>` : ""}</span>
+          <span class="rp"><span class="pv">${esc(preview(c))}</span>${n ? `<span class="cnt ${c.notifies ? "" : "quiet"}">${n > 99 ? "99+" : n}</span>` : ""}</span>
         </span></button>`;
     }).join("");
   }

@@ -4,7 +4,7 @@ from homeassistant.const import Platform
 
 DOMAIN = "meshcore_inbox"
 MESHCORE_DOMAIN = "meshcore"
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 
 PLATFORMS = [Platform.SENSOR]
 
