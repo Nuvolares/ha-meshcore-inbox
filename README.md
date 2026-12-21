@@ -67,6 +67,8 @@ background: glass                            # glass (default) or none
 - **Answer** by typing at the bottom and pressing Enter (Shift+Enter for a new line).
 - **New message** lets you pick a **group** (a channel on your radio) or a **person** (a MeshCore radio your radio has heard).
 - MeshCore messages are short. The counter under the send button shows how many bytes are left: 160 for a direct message, and for a group a bit less, because your radio's name is sent in front of the text.
+- **Your name** is shown at the top ("You appear as …"). It is what other people see on your messages (in groups it is sent in front of every message). Administrators can change it with **Change**; the radio then announces the new name right away. Names can be up to 31 bytes.
+- **Let others find you** sends an advert: radios in reach, also through repeaters, learn your name and key so they can write to you. People only appear in your own list once your radio hears *their* advert.
 - Under your own messages: **Delivered** (the other radio confirmed it), **Sent · not confirmed**, or for groups how many repeaters passed it on.
 
 ## Actions

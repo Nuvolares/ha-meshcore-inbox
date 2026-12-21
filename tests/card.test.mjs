@@ -43,6 +43,7 @@ test("recipients: groups, people (no repeaters), added first", () => {
   assert.deepEqual(r.groups.map((g) => g.key), ["ch:0"]);
   assert.deepEqual(r.people.map((p) => p.name), ["Club", "Zed", "Amy"]);
   assert.equal(r.people[0].key, "dm:dd44ee55ff66");
+  assert.equal(r.repeaters, 1);
 });
 
 test("time format", () => {

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0 — 2026-12-21
+
+- The message center shows the name you send under ("You appear as …"). Administrators can change it there: the radio is renamed and announces the new name right away.
+- New "Let others find you" button: sends an advert, so radios in reach (also through repeaters) learn your name and can write to you.
+- When no people have been heard yet, the new-message list explains why and how many repeaters your radio has heard.
+
 ## 0.1.1 — 2026-12-21
 
 - Fixed: the message center opened as an empty grey screen (it stopped drawing when nothing in it had focus yet).

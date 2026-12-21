@@ -18,7 +18,7 @@
  * through the MeshCore integration's own actions (meshcore.send_message / send_channel_message).
  */
 
-const VERSION = "0.1.1";
+const VERSION = "0.2.0";
 const DOMAIN = "meshcore_inbox";
 const ENTITY = "sensor.meshcore_inbox_unread_messages";
 const TEXT_MAX_BYTES = 160; // MeshCore firmware MAX_TEXT_LEN
@@ -106,7 +106,8 @@ export function recipients(contacts, channels) {
       pubkey_prefix: String(c.pubkey_prefix || c.public_key).slice(0, 12).toLowerCase(),
     }))
     .sort((a, b) => (b.added - a.added) || a.name.localeCompare(b.name));
-  return { groups, people };
+  const repeaters = (contacts || []).filter((c) => c && c.type === 2).length;
+  return { groups, people, repeaters };
 }
 
 function colorVar(c) {
@@ -397,6 +398,18 @@ button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px
 .picker { flex: 1; overflow-y: auto; padding: 0 6px 10px; }
 .hint { padding: 6px 10px 12px; font-size: 12px; color: var(--secondary-text-color); line-height: 1.45; }
 .tag { font-size: 11px; padding: 1px 7px; border-radius: 8px; background: rgba(255,255,255,0.12); color: var(--secondary-text-color); flex: none; }
+.me { display: flex; align-items: center; gap: 10px; padding: 8px 18px; border-bottom: 1px solid var(--mc-line); flex: none; font-size: 13px; color: var(--secondary-text-color); flex-wrap: wrap; }
+.me ha-icon { --mdc-icon-size: 20px; color: var(--mc-accent); flex: none; }
+.me .mt { flex: 1; min-width: 160px; }
+.me b { color: var(--primary-text-color); font-weight: 500; }
+.me em { font-style: normal; color: #4db6ac; }
+.me input { flex: 1; min-width: 140px; height: 32px; padding: 0 12px; border-radius: 16px; border: 1px solid var(--mc-accent); background: rgba(0,0,0,0.25); color: var(--primary-text-color); font: inherit; }
+.me small { font-size: 11px; }
+.me small.over { color: var(--error-color, #db4437); font-weight: 600; }
+.link { color: var(--mc-accent); font-weight: 500; padding: 4px 6px; border-radius: 8px; filter: brightness(1.35); }
+.link:hover { background: var(--mc-soft); }
+.link.strong { background: var(--mc-accent); color: #fff; filter: none; padding: 4px 12px; }
+.link:disabled { opacity: .45; cursor: default; }
 .err { margin: 8px 14px 0; padding: 8px 12px; border-radius: 10px; background: color-mix(in srgb, var(--error-color, #db4437) 22%, transparent); font-size: 13px; }
 .backbtn { display: none; }
 @media (max-width: 720px) {
@@ -427,10 +440,14 @@ class MessageCenter {
     this.picking = false;     // choosing a recipient
     this.messages = [];
     this.pending = [];        // messages being sent: {text, ts, key, pending, error}
-    this.dir = { groups: [], people: [] };
+    this.dir = { groups: [], people: [], repeaters: 0 };
     this.filter = "";
     this.error = null;
     this.drafts = {};
+    this.renaming = false;    // editing your radio's name
+    this.nameDraft = "";
+    this.meNote = "";         // short status next to your name ("Name changed", "Announced")
+    this.busy = false;
     this._onHub = () => this._hubChanged();
     this._key = (ev) => ev.key === "Escape" && this.close();
   }
@@ -562,6 +579,9 @@ class MessageCenter {
     const focused = !!ta && root.activeElement === ta;
     const caret = focused ? [ta.selectionStart, ta.selectionEnd] : null;
     const searchFocused = root.activeElement?.matches?.(".search input");
+    const nameInput = root.querySelector(".me input");
+    if (nameInput) this.nameDraft = nameInput.value;
+    const nameFocused = !!nameInput && root.activeElement === nameInput;
     const msgsEl = root.querySelector(".msgs");
     const nearBottom = msgsEl ? msgsEl.scrollHeight - msgsEl.scrollTop - msgsEl.clientHeight < 60 : true;
 
@@ -574,6 +594,7 @@ class MessageCenter {
         ${this.picking ? "" : `<button class="pill" data-new><ha-icon icon="mdi:pencil"></ha-icon>New message</button>`}
         <button class="ibtn" data-close aria-label="Close"><ha-icon icon="mdi:close"></ha-icon></button>
       </div>
+      ${this._meHtml()}
       ${this.error ? `<div class="err">${esc(this.error)}</div>` : ""}
       <div class="body ${mode}">
         <div class="list">${this._listHtml()}</div>
@@ -589,6 +610,11 @@ class MessageCenter {
       if (focused || scroll) newTa.focus();
       if (caret) newTa.setSelectionRange(caret[0], caret[1]);
     }
+    if (nameFocused || (this.renaming && this._focusName)) {
+      const n = root.querySelector(".me input");
+      if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); }
+      this._focusName = false;
+    }
     if (searchFocused) {
       const s = root.querySelector(".search input");
       s.focus();
@@ -597,6 +623,58 @@ class MessageCenter {
     const m = root.querySelector(".msgs");
     if (m && (this._scroll || scroll || nearBottom)) m.scrollTop = m.scrollHeight;
     this._scroll = false;
+  }
+
+  /** "You appear as <name>" with Change (admins) and Let others find you. */
+  _meHtml() {
+    const name = hub.radioName();
+    const admin = !!this.hass?.user?.is_admin;
+    if (this.renaming) {
+      const used = byteLength(this.nameDraft.trim());
+      return `<div class="me"><ha-icon icon="mdi:account-edit"></ha-icon>
+        <input type="text" maxlength="31" value="${esc(this.nameDraft)}" aria-label="Your name on the mesh" placeholder="Your name on the mesh">
+        <small class="${used > 31 ? "over" : ""}" data-namecount>${used}/31</small>
+        <button class="link strong" data-savename ${this.busy || !used || used > 31 ? "disabled" : ""}>${this.busy ? "Saving…" : "Save"}</button>
+        <button class="link" data-cancelname ${this.busy ? "disabled" : ""}>Cancel</button></div>`;
+    }
+    return `<div class="me"><ha-icon icon="mdi:account-circle"></ha-icon>
+      <span class="mt">You appear as <b>${esc(name || "…")}</b>${this.meNote ? ` <em>· ${esc(this.meNote)}</em>` : ""}</span>
+      ${admin ? `<button class="link" data-rename ${this.busy ? "disabled" : ""}>Change</button>` : ""}
+      <button class="link" data-advert ${this.busy ? "disabled" : ""} title="Sends your name to every radio in reach, through repeaters. Many apps then list you as a contact.">Let others find you</button></div>`;
+  }
+
+  async _saveName() {
+    const name = this.nameDraft.trim();
+    if (!name || byteLength(name) > 31) return;
+    this.busy = true;
+    this.error = null;
+    this.render();
+    try {
+      await this.hass.callWS({ type: `${DOMAIN}/set_name`, name });
+      this.renaming = false;
+      this.meNote = "name changed and announced";
+      await hub.reload();
+    } catch (e) {
+      this.error = e.message || String(e);
+    }
+    this.busy = false;
+    this.render();
+  }
+
+  async _advertise() {
+    this.busy = true;
+    this.error = null;
+    this.meNote = "announcing…";
+    this.render();
+    try {
+      await this.hass.callWS({ type: `${DOMAIN}/advertise` });
+      this.meNote = "announced to radios in reach";
+    } catch (e) {
+      this.meNote = "";
+      this.error = e.message || String(e);
+    }
+    this.busy = false;
+    this.render();
   }
 
   _listHtml() {
@@ -660,12 +738,35 @@ class MessageCenter {
         <div class="sect">Groups</div>
         ${groups.length ? groups.map(row).join("") : `<div class="hint">No groups found.</div>`}
         <div class="sect">People</div>
-        ${people.length ? people.map(row).join("") : `<div class="hint">No people yet. Other MeshCore radios show up here once your radio has heard them.</div>`}
+        ${people.length ? people.map(row).join("") : `<div class="hint">${f ? "Nobody by that name." : `No people yet. A person shows up here once your radio hears their radio announce itself (an "advert"). Phones only do that now and then, often only when someone taps Advert in their app.${this.dir.repeaters ? ` Your radio has heard ${this.dir.repeaters} repeater${this.dir.repeaters === 1 ? "" : "s"} so far: repeaters pass messages on but don't chat.` : ""} Tap <b>Let others find you</b> above so they learn about you.`}</div>`}
       </div>`;
   }
 
   _wire(root) {
     root.querySelector("[data-close]").onclick = () => this.close();
+    const rn = root.querySelector("[data-rename]");
+    if (rn) rn.onclick = () => { this.renaming = true; this.nameDraft = hub.radioName(); this.meNote = ""; this._focusName = true; this.render(); };
+    const adv = root.querySelector("[data-advert]");
+    if (adv) adv.onclick = () => this._advertise();
+    const cancel = root.querySelector("[data-cancelname]");
+    if (cancel) cancel.onclick = () => { this.renaming = false; this.error = null; this.render(); };
+    const save = root.querySelector("[data-savename]");
+    if (save) save.onclick = () => this._saveName();
+    const nameIn = root.querySelector(".me input");
+    if (nameIn) {
+      nameIn.oninput = () => {
+        this.nameDraft = nameIn.value;
+        const used = byteLength(nameIn.value.trim());
+        const c = root.querySelector("[data-namecount]");
+        c.textContent = `${used}/31`;
+        c.classList.toggle("over", used > 31);
+        root.querySelector("[data-savename]").disabled = this.busy || !used || used > 31;
+      };
+      nameIn.onkeydown = (ev) => {
+        if (ev.key === "Enter") { ev.preventDefault(); this._saveName(); }
+        if (ev.key === "Escape") { ev.stopPropagation(); this.renaming = false; this.render(); }
+      };
+    }
     const back = root.querySelector("[data-back]");
     if (back) back.onclick = () => { this.picking = false; this.sel = null; this.error = null; this.render(); };
     const nw = root.querySelector("[data-new]");
