@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from homeassistant.components.sensor import SensorEntity
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
@@ -20,8 +20,20 @@ NOTIFY_TEXT = {
 }
 
 
+def device_info(entry: ConfigEntry) -> DeviceInfo:
+    return DeviceInfo(
+        identifiers={(DOMAIN, entry.entry_id)},
+        name="MeshCore Inbox",
+        manufacturer="Nuvolares",
+        model="Message inbox",
+        sw_version=VERSION,
+        entry_type=DeviceEntryType.SERVICE,
+    )
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
-    async_add_entities([UnreadMessagesSensor(hass.data[DOMAIN], entry)])
+    ctl = hass.data[DOMAIN]
+    async_add_entities([UnreadMessagesSensor(ctl, entry), RemoteStatusSensor(ctl, entry)])
 
 
 class UnreadMessagesSensor(SensorEntity):
@@ -36,14 +48,7 @@ class UnreadMessagesSensor(SensorEntity):
     def __init__(self, ctl, entry: ConfigEntry) -> None:
         self._ctl = ctl
         self._attr_unique_id = f"{entry.entry_id}_unread"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, entry.entry_id)},
-            name="MeshCore Inbox",
-            manufacturer="Nuvolares",
-            model="Message inbox",
-            sw_version=VERSION,
-            entry_type=DeviceEntryType.SERVICE,
-        )
+        self._attr_device_info = device_info(entry)
         self.entity_id = "sensor.meshcore_inbox_unread_messages"
 
     async def async_added_to_hass(self) -> None:
@@ -80,4 +85,57 @@ class UnreadMessagesSensor(SensorEntity):
             "notifies_for": NOTIFY_TEXT.get(inbox.notify, inbox.notify),
             "stored_conversations": len(inbox.conversations),
             "revision": self._ctl.revision,
+        }
+
+
+class RemoteStatusSensor(SensorEntity):
+    """Whether remote control over direct messages is off, ready, or needs attention, and why."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "remote_control_status"
+    _attr_should_poll = False
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = ["off", "ready", "needs_attention"]
+
+    def __init__(self, ctl, entry: ConfigEntry) -> None:
+        self._ctl = ctl
+        self._attr_unique_id = f"{entry.entry_id}_remote_status"
+        self._attr_device_info = device_info(entry)
+        self.entity_id = "sensor.meshcore_inbox_remote_control_status"
+
+    async def async_added_to_hass(self) -> None:
+        from . import SIGNAL_UPDATE
+
+        self.async_on_remove(async_dispatcher_connect(self.hass, SIGNAL_UPDATE, self._update))
+
+    @callback
+    def _update(self) -> None:
+        self.async_write_ha_state()
+
+    @property
+    def native_value(self) -> str:
+        remote = self._ctl.remote
+        if not remote.settings.enabled:
+            return "off"
+        return "needs_attention" if remote.problem() else "ready"
+
+    @property
+    def icon(self) -> str:
+        return {"off": "mdi:remote-off", "ready": "mdi:remote", "needs_attention": "mdi:alert-circle-outline"}[self.native_value]
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        remote = self._ctl.remote
+        s = remote.settings
+        names = remote.names()
+        return {
+            "problem": remote.problem(),
+            "allowed_people": [names.get(p, p[:6]) for p in s.users],
+            "device_types": s.domains,
+            "assistant": s.agent,
+            "command": s.prefix,
+            "session_minutes": s.session_minutes,
+            "confirm_within_seconds": s.confirm_seconds,
+            "requests_per_hour": s.hourly_limit,
+            "last_event": remote.last_event,
         }

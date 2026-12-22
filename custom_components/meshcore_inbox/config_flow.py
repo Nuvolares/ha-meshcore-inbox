@@ -10,6 +10,9 @@ from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResu
 from homeassistant.core import callback
 from homeassistant.helpers.selector import (
     BooleanSelector,
+    EntitySelector,
+    EntitySelectorConfig,
+    TextSelector,
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
@@ -25,10 +28,29 @@ from .const import (
     CONF_NOTIFY,
     DEFAULT_AUTO_ADD,
     DEFAULT_KEEP,
+    CONF_REMOTE_AGENT,
+    CONF_REMOTE_ANNOUNCE,
+    CONF_REMOTE_CONFIRM,
+    CONF_REMOTE_DOMAINS,
+    CONF_REMOTE_ENABLED,
+    CONF_REMOTE_LIMIT,
+    CONF_REMOTE_NOTIFY,
+    CONF_REMOTE_PREFIX,
+    CONF_REMOTE_SESSION,
+    CONF_REMOTE_USERS,
     DOMAIN,
     MESHCORE_DOMAIN,
 )
+from .contacts import PERSON, all_contacts, coordinator_for, prefix_of
 from .inbox import NOTIFY_CHOICES, NOTIFY_PRIVATE
+from .remote import (
+    DEFAULT_CONFIRM_SECONDS,
+    DEFAULT_DOMAINS,
+    DEFAULT_HOURLY_LIMIT,
+    DEFAULT_PREFIX,
+    DEFAULT_SESSION_MINUTES,
+    DOMAINS,
+)
 
 
 def _options(user_input: dict[str, Any]) -> dict[str, Any]:
@@ -88,6 +110,93 @@ class MeshCoreInboxConfigFlow(ConfigFlow, domain=DOMAIN):
 
 class MeshCoreInboxOptionsFlow(OptionsFlow):
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        return self.async_show_menu(step_id="init", menu_options=["general", "remote"])
+
+    async def async_step_general(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is not None:
-            return self.async_create_entry(data=_options(user_input))
-        return self.async_show_form(step_id="init", data_schema=_options_schema(dict(self.config_entry.options)))
+            return self.async_create_entry(data={**self.config_entry.options, **_options(user_input)})
+        return self.async_show_form(step_id="general", data_schema=_options_schema(dict(self.config_entry.options)))
+
+    async def async_step_remote(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        current = dict(self.config_entry.options)
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            prefix = str(user_input.get(CONF_REMOTE_PREFIX) or "").strip()
+            if not prefix or " " in prefix or len(prefix) > 10:
+                errors[CONF_REMOTE_PREFIX] = "bad_prefix"
+            elif user_input.get(CONF_REMOTE_ENABLED) and not user_input.get(CONF_REMOTE_USERS):
+                errors[CONF_REMOTE_USERS] = "no_users"
+            elif user_input.get(CONF_REMOTE_ENABLED) and not user_input.get(CONF_REMOTE_AGENT):
+                errors[CONF_REMOTE_AGENT] = "no_agent"
+            else:
+                data = {**current}
+                for key in (CONF_REMOTE_AGENT, CONF_REMOTE_NOTIFY):
+                    data.pop(key, None)
+                data.update(
+                    {
+                        CONF_REMOTE_ENABLED: bool(user_input.get(CONF_REMOTE_ENABLED)),
+                        CONF_REMOTE_USERS: list(user_input.get(CONF_REMOTE_USERS) or []),
+                        CONF_REMOTE_DOMAINS: list(user_input.get(CONF_REMOTE_DOMAINS) or []),
+                        CONF_REMOTE_PREFIX: prefix,
+                        CONF_REMOTE_SESSION: int(user_input[CONF_REMOTE_SESSION]),
+                        CONF_REMOTE_CONFIRM: int(user_input[CONF_REMOTE_CONFIRM]),
+                        CONF_REMOTE_LIMIT: int(user_input[CONF_REMOTE_LIMIT]),
+                        CONF_REMOTE_ANNOUNCE: bool(user_input.get(CONF_REMOTE_ANNOUNCE)),
+                    }
+                )
+                if user_input.get(CONF_REMOTE_AGENT):
+                    data[CONF_REMOTE_AGENT] = user_input[CONF_REMOTE_AGENT]
+                if user_input.get(CONF_REMOTE_NOTIFY):
+                    data[CONF_REMOTE_NOTIFY] = list(user_input[CONF_REMOTE_NOTIFY])
+                return self.async_create_entry(data=data)
+            current = {**current, **user_input}
+        return self.async_show_form(step_id="remote", data_schema=self._remote_schema(current), errors=errors)
+
+    def _remote_schema(self, current: dict[str, Any]) -> vol.Schema:
+        # People: everyone the radio knows, plus whoever is already allowed.
+        coordinator = coordinator_for(self.hass, self.config_entry.data.get(CONF_MESHCORE_ENTRY))
+        people = {
+            prefix_of(c): f"{c.get('adv_name') or '?'} ({prefix_of(c)[:6]})"
+            for c in all_contacts(coordinator)
+            if c.get("type") == PERSON and len(prefix_of(c)) == 12
+        }
+        for prefix in current.get(CONF_REMOTE_USERS) or []:
+            people.setdefault(prefix, f"{prefix[:6]} (not heard right now)")
+        notify = sorted(
+            name for name in self.hass.services.async_services().get("notify", {}) if name not in ("notify", "send_message", "persistent_notification")
+        )
+        agent_key = (
+            vol.Optional(CONF_REMOTE_AGENT, description={"suggested_value": current[CONF_REMOTE_AGENT]})
+            if current.get(CONF_REMOTE_AGENT)
+            else vol.Optional(CONF_REMOTE_AGENT)
+        )
+        return vol.Schema(
+            {
+                vol.Required(CONF_REMOTE_ENABLED, default=current.get(CONF_REMOTE_ENABLED, False)): BooleanSelector(),
+                vol.Optional(CONF_REMOTE_USERS, default=list(current.get(CONF_REMOTE_USERS) or [])): SelectSelector(
+                    SelectSelectorConfig(
+                        options=[{"value": k, "label": v} for k, v in sorted(people.items(), key=lambda x: x[1].lower())],
+                        multiple=True,
+                        mode=SelectSelectorMode.LIST,
+                    )
+                ),
+                vol.Optional(CONF_REMOTE_DOMAINS, default=list(current.get(CONF_REMOTE_DOMAINS) or DEFAULT_DOMAINS)): SelectSelector(
+                    SelectSelectorConfig(options=list(DOMAINS), multiple=True, translation_key="remote_domains", mode=SelectSelectorMode.LIST)
+                ),
+                agent_key: EntitySelector(EntitySelectorConfig(domain="conversation")),
+                vol.Required(CONF_REMOTE_PREFIX, default=current.get(CONF_REMOTE_PREFIX, DEFAULT_PREFIX)): TextSelector(),
+                vol.Required(CONF_REMOTE_SESSION, default=current.get(CONF_REMOTE_SESSION, DEFAULT_SESSION_MINUTES)): NumberSelector(
+                    NumberSelectorConfig(min=1, max=30, step=1, mode=NumberSelectorMode.BOX, unit_of_measurement="min")
+                ),
+                vol.Required(CONF_REMOTE_CONFIRM, default=current.get(CONF_REMOTE_CONFIRM, DEFAULT_CONFIRM_SECONDS)): NumberSelector(
+                    NumberSelectorConfig(min=30, max=600, step=10, mode=NumberSelectorMode.BOX, unit_of_measurement="s")
+                ),
+                vol.Required(CONF_REMOTE_LIMIT, default=current.get(CONF_REMOTE_LIMIT, DEFAULT_HOURLY_LIMIT)): NumberSelector(
+                    NumberSelectorConfig(min=0, max=200, step=1, mode=NumberSelectorMode.BOX)
+                ),
+                vol.Optional(CONF_REMOTE_NOTIFY, default=list(current.get(CONF_REMOTE_NOTIFY) or [])): SelectSelector(
+                    SelectSelectorConfig(options=notify, multiple=True, mode=SelectSelectorMode.DROPDOWN, custom_value=True)
+                ),
+                vol.Required(CONF_REMOTE_ANNOUNCE, default=current.get(CONF_REMOTE_ANNOUNCE, False)): BooleanSelector(),
+            }
+        )

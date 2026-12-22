@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0 — 2026-12-22
+
+- **Remote control over direct messages.** Allowed people write `!ha <request>` to your radio and your assistant (for example Claude) answers in short messages. It can look things up and propose changes; a change only happens after the person replies with a fresh 3-digit code. `!ha` alone starts a session without the command, `!end` stops it.
+- Only chosen people (by their radio's key), chosen device types and devices exposed to Assist. Locks and alarms only lock or arm; doors, gates and garage doors only close. Group messages never reach the assistant.
+- New "MeshCore remote control" tool set for conversation agents. An assistant that could also switch devices directly (normal Assist control) is refused, with a repair that explains why.
+- New entities: `switch.meshcore_inbox_remote_control` and `sensor.meshcore_inbox_remote_control_status`. Changes and refused strangers are sent to the phones you choose and written to the logbook.
+- **Configure** now opens a menu: **Inbox** (the earlier settings) and **Remote control**.
+
 ## 0.3.0 — 2026-12-21
 
 - Tap the sender's name on a group message: **Message privately** if your radio knows that person, otherwise **Ask to connect**, which announces you and writes a short request to them in the group for you to send. **Mention** adds @[name] to your message.

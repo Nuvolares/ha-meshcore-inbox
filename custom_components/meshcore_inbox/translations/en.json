@@ -28,6 +28,13 @@
     "step": {
       "init": {
         "title": "MeshCore Inbox settings",
+        "menu_options": {
+          "general": "Inbox",
+          "remote": "Remote control"
+        }
+      },
+      "general": {
+        "title": "Inbox",
         "data": {
           "notify_channels": "New messages from groups",
           "keep_messages": "Messages kept per conversation",
@@ -38,7 +45,40 @@
           "keep_messages": "Older messages are removed once a conversation has more than this.",
           "auto_add_people": "The radio can only read direct messages from people saved on it. When on, everyone whose radio announces itself is saved on yours, so they can write to you. When off, a person is saved when you first write to them."
         }
+      },
+      "remote": {
+        "title": "Remote control",
+        "description": "Allowed people can check and control your home by sending your radio a direct message that starts with the command, for example \"!ha is the garage closed?\". Changes only happen after they reply with a 3-digit code the radio sends them. Group messages never reach the assistant.\n\nThe assistant must be set up to use only the \"MeshCore remote control\" tools: add a conversation agent in your AI integration (for example Claude) and choose only that under \"Control Home Assistant\". An assistant with the normal Assist control is refused, because it could change devices without the code.",
+        "data": {
+          "remote_enabled": "Remote control on",
+          "remote_users": "Allowed people",
+          "remote_domains": "Device types that can be controlled",
+          "remote_agent": "Assistant that answers",
+          "remote_prefix": "Command",
+          "remote_session_minutes": "Session length",
+          "remote_confirm_seconds": "Time to confirm",
+          "remote_hourly_limit": "Requests per person per hour",
+          "remote_notify": "Tell these phones",
+          "remote_announce": "Announce changes to the other allowed people"
+        },
+        "data_description": {
+          "remote_enabled": "Off: messages are only kept in the inbox, nobody answers.",
+          "remote_users": "People your radio knows. Direct messages are tied to the sender's radio, so nobody else can write in their name. Remove someone here if their radio is lost.",
+          "remote_domains": "Only devices of these types that are also exposed to Assist (Settings > Voice assistants > Expose) can be seen or changed. Locks and alarms can only be locked or armed; doors, gates and garage doors only closed.",
+          "remote_agent": "A conversation agent whose only tools are \"MeshCore remote control\".",
+          "remote_prefix": "Messages that start with this go to the assistant. Send it alone to talk without it for the session length; send !end to stop.",
+          "remote_session_minutes": "How long a session started with the command alone lasts after the last message.",
+          "remote_confirm_seconds": "A change that isn't confirmed with its code in this time is dropped.",
+          "remote_hourly_limit": "Each request is a call to your assistant. 0 means no limit.",
+          "remote_notify": "Notify actions (for example mobile_app_your_phone) that are told about every change and every refused stranger. Empty: a Home Assistant notification instead.",
+          "remote_announce": "Sends the result of each change by direct message to the other allowed people too."
+        }
       }
+    },
+    "error": {
+      "bad_prefix": "Use one word of up to 10 characters, for example !ha.",
+      "no_users": "Choose at least one person, or turn remote control off.",
+      "no_agent": "Choose the assistant that answers, or turn remote control off."
     }
   },
   "selector": {
@@ -48,12 +88,40 @@
         "private": "Every group except Public",
         "none": "None (direct messages only)"
       }
+    },
+    "remote_domains": {
+      "options": {
+        "light": "Lights",
+        "switch": "Switches",
+        "fan": "Fans",
+        "cover": "Covers, blinds and doors (doors only close)",
+        "climate": "Thermostats and climate",
+        "lock": "Locks (lock only)",
+        "alarm_control_panel": "Alarm (arm only)",
+        "media_player": "Media players",
+        "scene": "Scenes",
+        "vacuum": "Vacuums",
+        "input_boolean": "Toggle helpers"
+      }
     }
   },
   "entity": {
     "sensor": {
       "unread_messages": {
         "name": "Unread messages"
+      },
+      "remote_control_status": {
+        "name": "Remote control status",
+        "state": {
+          "off": "Off",
+          "ready": "Ready",
+          "needs_attention": "Needs attention"
+        }
+      }
+    },
+    "switch": {
+      "remote_control": {
+        "name": "Remote control"
       }
     }
   },
@@ -77,6 +145,12 @@
           "description": "A person is dm: plus the first 12 characters of their key, a group is ch: plus the channel number, e.g. ch:1."
         }
       }
+    }
+  },
+  "issues": {
+    "remote_agent_unsafe": {
+      "title": "MeshCore remote control is not answering",
+      "description": "Remote control is on, but {problem}. Until this is fixed, requests over the mesh get no answer and nothing is changed.\n\nOpen MeshCore Inbox > Configure > Remote control to choose people and an assistant. The assistant must use only the \"MeshCore remote control\" tools (its Control Home Assistant setting)."
     }
   }
 }

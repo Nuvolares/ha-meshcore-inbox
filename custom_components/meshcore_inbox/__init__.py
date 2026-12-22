@@ -4,7 +4,9 @@ Works on top of the MeshCore integration (meshcore-dev/meshcore-ha), which talks
 This integration listens to its ``meshcore_message`` events and stores every conversation in
 .storage/meshcore_inbox, so the history survives restarts.
 
-Entity: sensor.meshcore_inbox_unread_messages (number of new messages).
+Entities: sensor.meshcore_inbox_unread_messages (number of new messages),
+switch.meshcore_inbox_remote_control and sensor.meshcore_inbox_remote_control_status.
+Remote control: allowed people control chosen device types by direct message (see remote.py).
 Services: meshcore_inbox.mark_read, meshcore_inbox.clear_conversation.
 Cards (served by this integration): custom:meshcore-inbox-card (notification tile)
 and custom:meshcore-message-center-card (button that opens the message center).
@@ -28,6 +30,7 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers import llm
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 
@@ -52,6 +55,7 @@ from .const import (
 )
 from .contacts import all_contacts, coordinator_for, prefix_of, unsaved_people
 from .inbox import NOTIFY_PRIVATE, Inbox
+from .remote_control import RemoteAPI, RemoteControl
 from .websocket import async_register_websocket, save_contact
 
 _LOGGER = logging.getLogger(__name__)
@@ -72,6 +76,8 @@ class InboxController:
         self.revision = 0
         self._tried: set[str] = set()
         self._saving = False
+        self.remote = RemoteControl(hass, entry.data.get(CONF_MESHCORE_ENTRY), dict(entry.options))
+        self.remote.on_change = lambda: async_dispatcher_send(hass, SIGNAL_UPDATE)
 
     @property
     def meshcore_entry_id(self) -> str | None:
@@ -102,6 +108,7 @@ class InboxController:
             return
         if self.inbox.add_event(dict(event.data), time.time()) is not None:
             self.changed()
+        self.remote.handle(dict(event.data))
 
     @callback
     def handle_delivery(self, event: Event) -> None:
@@ -149,6 +156,11 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     await hass.http.async_register_static_paths([StaticPathConfig(FRONTEND_URL, str(path), False)])
     add_extra_js_url(hass, f"{FRONTEND_URL}?v={VERSION}")
     async_register_websocket(hass)
+    # The assistant tool set must exist before conversation agents load their settings.
+    try:
+        llm.async_register_api(hass, RemoteAPI(hass))
+    except Exception as ex:  # noqa: BLE001 - already registered after a reload
+        _LOGGER.debug("Remote control tools not registered: %s", ex)
 
     async def mark_read(call: ServiceCall) -> None:
         ctl = get_controller(hass)
@@ -180,6 +192,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         entry.async_on_unload(async_track_time_interval(hass, ctl.async_save_people, SAVE_PEOPLE_EVERY))
         entry.async_create_background_task(hass, ctl.async_save_people(), f"{DOMAIN}_save_people")
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    ctl.remote.update_issue()
     return True
 
 
@@ -193,6 +206,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if ok and ctl is not None:
         await ctl.store.async_save(ctl.inbox.to_dict())
         hass.data.pop(DOMAIN, None)
+        from homeassistant.helpers import issue_registry as ir
+
+        from .const import ISSUE_REMOTE_AGENT
+
+        ir.async_delete_issue(hass, DOMAIN, ISSUE_REMOTE_AGENT)
     return ok
 
 

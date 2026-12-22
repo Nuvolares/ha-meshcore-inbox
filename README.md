@@ -25,7 +25,7 @@ The cards are loaded automatically. You do not need to add a dashboard resource.
 
 ## Settings
 
-Change these any time under **Settings → Devices & services → MeshCore Inbox → Configure**:
+Change these any time under **Settings → Devices & services → MeshCore Inbox → Configure → Inbox**:
 
 | Setting | What it does |
 | --- | --- |
@@ -72,6 +72,44 @@ background: glass                            # glass (default) or none
 - **Let others find you** sends an advert: radios in reach, also through repeaters, learn your name and key so they can write to you. People only appear in your own list once your radio hears *their* advert.
 - **Tap a name in a group** to see what you can do with that person: **Message privately** when your radio knows them, otherwise **Ask to connect**. That announces you and puts a short request in the message box ("@[name] I'd like to DM you…"), which you send yourself. **Mention** puts @[name] in front of your message.
 - Under your own messages: **Delivered** (the other radio confirmed it), **Sent · not confirmed**, or for groups how many repeaters passed it on.
+
+## Remote control
+
+Allowed people can check and control your home by sending your radio a **direct message**:
+
+> **You:** `!ha close the garage`
+> **Radio:** Close Garage Door? Reply 482 to confirm (2 min).
+> **You:** `482`
+> **Radio:** Done: close Garage Door.
+
+- Only messages that start with the command (`!ha` by default) go to the assistant. Every other message stays a normal message in the inbox.
+- Send `!ha` alone to start a session: for a few minutes you can write without the command. `!end` stops it.
+- The assistant can look things up, but it can only **propose** a change. Nothing happens until you reply with the 3-digit code the radio sends you. The code is new every time, so a recorded old reply can't confirm a new change; a wrong code cancels the change.
+- Only people you allow, only device types you allow, and only devices exposed to Assist. Locks and alarms can only be locked or armed; doors, gates and garage doors can only be closed.
+- Group messages never reach the assistant. In a group anyone with the group's key can write under any name; a direct message can only come from the radio whose key it names.
+- Every change and every stranger who tries is reported to the phones you choose (or as a Home Assistant notification) and written to the logbook. Replies are kept short and split into numbered parts when needed (a MeshCore message holds 160 bytes).
+
+### Set it up
+
+1. **Make an assistant for the mesh.** In your AI integration (for example **Claude**), add a new conversation agent, for example "Mesh assistant". Under **Control Home Assistant** choose only **MeshCore remote control**. Do not give it **Assist**: that would let it switch devices directly, without the code, and MeshCore Inbox refuses such an assistant.
+2. **MeshCore Inbox → Configure → Remote control:** turn it on, choose the allowed people (people your radio knows), the device types, and the assistant from step 1.
+3. Write `!ha what's on?` to your radio from an allowed radio.
+
+`switch.meshcore_inbox_remote_control` turns it on and off. `sensor.meshcore_inbox_remote_control_status` is **Ready**, **Off** or **Needs attention**; its `problem` attribute (and a repair under **Settings → Repairs**) says what is missing.
+
+| Setting | What it does |
+| --- | --- |
+| Allowed people | Radios your radio knows. Remove someone here if their radio is lost. |
+| Device types | Lights, switches, fans, covers, climate, locks (lock only), alarm (arm only), media players, scenes, vacuums, toggle helpers. |
+| Assistant | The conversation agent from step 1. |
+| Command | `!ha` by default. |
+| Session length | Minutes a session started with the command alone stays open (default 5). |
+| Time to confirm | Seconds to answer with the code (default 120). |
+| Requests per person per hour | Each request is a call to your assistant (default 30, 0 = no limit). |
+| Tell these phones | Notify actions told about every change and every refused stranger. |
+| Announce changes | Also send each result to the other allowed people. |
+
+**Keep the radio's connection private.** If your radio is connected over WiFi (TCP), anyone on your network who can reach that port can use the radio directly. Allow only your Home Assistant to reach it (router or firewall).
 
 ## Actions
 
