@@ -18,7 +18,7 @@ const = types.ModuleType("mci.const")
 const.MESHCORE_DOMAIN = "meshcore"
 sys.modules["mci.const"] = const
 
-path = Path(__file__).parent.parent / "custom_components" / "meshcore_inbox" / "contacts.py"
+path = Path(__file__).parent.parent / "custom_components" / "meshcore_messenger" / "contacts.py"
 spec = importlib.util.spec_from_file_location("mci.contacts", path)
 contacts = importlib.util.module_from_spec(spec)
 sys.modules["mci.contacts"] = contacts

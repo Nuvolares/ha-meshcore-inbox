@@ -1,5 +1,5 @@
 {
-  "name": "ha-meshcore-inbox",
+  "name": "ha-meshcore-messenger",
   "private": true,
   "type": "module",
   "scripts": { "test": "node --test" }

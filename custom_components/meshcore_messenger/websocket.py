@@ -133,7 +133,7 @@ def ws_conversations(hass: HomeAssistant, connection: websocket_api.ActiveConnec
 
     ctl = _ctl(hass)
     if ctl is None:
-        connection.send_error(msg["id"], "not_setup", "MeshCore Inbox is not set up")
+        connection.send_error(msg["id"], "not_setup", "MeshCore Messenger is not set up")
         return
     connection.send_result(msg["id"], public_state(ctl))
 
@@ -143,7 +143,7 @@ def ws_conversations(hass: HomeAssistant, connection: websocket_api.ActiveConnec
 def ws_messages(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     ctl = _ctl(hass)
     if ctl is None:
-        connection.send_error(msg["id"], "not_setup", "MeshCore Inbox is not set up")
+        connection.send_error(msg["id"], "not_setup", "MeshCore Messenger is not set up")
         return
     key = msg["conversation"]
     conv = ctl.inbox.conversations.get(key)
@@ -162,7 +162,7 @@ def ws_messages(hass: HomeAssistant, connection: websocket_api.ActiveConnection,
 def ws_mark_read(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     ctl = _ctl(hass)
     if ctl is None:
-        connection.send_error(msg["id"], "not_setup", "MeshCore Inbox is not set up")
+        connection.send_error(msg["id"], "not_setup", "MeshCore Messenger is not set up")
         return
     if ctl.inbox.mark_read(msg.get("conversation")):
         ctl.changed()

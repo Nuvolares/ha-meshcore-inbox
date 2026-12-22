@@ -1,4 +1,4 @@
-"""Config and options flow for MeshCore Inbox."""
+"""Config and options flow for MeshCore Messenger."""
 
 from __future__ import annotations
 
@@ -75,7 +75,7 @@ def _options_schema(current: dict[str, Any]) -> vol.Schema:
     )
 
 
-class MeshCoreInboxConfigFlow(ConfigFlow, domain=DOMAIN):
+class MeshCoreMessengerConfigFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
@@ -86,7 +86,7 @@ class MeshCoreInboxConfigFlow(ConfigFlow, domain=DOMAIN):
             return self.async_abort(reason="no_meshcore")
         if user_input is not None:
             return self.async_create_entry(
-                title="MeshCore Inbox",
+                title="MeshCore Messenger",
                 data={CONF_MESHCORE_ENTRY: user_input[CONF_MESHCORE_ENTRY]},
                 options=_options(user_input),
             )
@@ -105,10 +105,10 @@ class MeshCoreInboxConfigFlow(ConfigFlow, domain=DOMAIN):
     @staticmethod
     @callback
     def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
-        return MeshCoreInboxOptionsFlow()
+        return MeshCoreMessengerOptionsFlow()
 
 
-class MeshCoreInboxOptionsFlow(OptionsFlow):
+class MeshCoreMessengerOptionsFlow(OptionsFlow):
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         return self.async_show_menu(step_id="init", menu_options=["general", "remote"])
 

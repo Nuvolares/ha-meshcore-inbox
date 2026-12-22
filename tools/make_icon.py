@@ -1,14 +1,14 @@
-"""Draw the MeshCore Inbox brand icon: a chat bubble with mesh radio waves.
+"""Draw the MeshCore Messenger brand icon: a chat bubble with mesh radio waves.
 
 Run: uv run --with pillow python tools/make_icon.py
-Writes custom_components/meshcore_inbox/brand/icon.png (256) and icon@2x.png (512).
+Writes custom_components/meshcore_messenger/brand/icon.png (256) and icon@2x.png (512).
 """
 from pathlib import Path
 
 from PIL import Image, ImageDraw
 
 S = 2048
-OUT = Path(__file__).resolve().parent.parent / "custom_components" / "meshcore_inbox" / "brand"
+OUT = Path(__file__).resolve().parent.parent / "custom_components" / "meshcore_messenger" / "brand"
 
 
 def lerp(a, b, t):

@@ -5,7 +5,7 @@ import pathlib
 import sys
 
 _spec = importlib.util.spec_from_file_location(
-    "remote", pathlib.Path(__file__).parent.parent / "custom_components" / "meshcore_inbox" / "remote.py"
+    "remote", pathlib.Path(__file__).parent.parent / "custom_components" / "meshcore_messenger" / "remote.py"
 )
 remote = importlib.util.module_from_spec(_spec)
 sys.modules["remote"] = remote

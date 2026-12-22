@@ -1,10 +1,10 @@
-<p align="center"><img src="custom_components/meshcore_inbox/brand/icon@2x.png" width="128" alt=""></p>
+<p align="center"><img src="custom_components/meshcore_messenger/brand/icon@2x.png" width="128" alt=""></p>
 
-# MeshCore Inbox for Home Assistant
+# MeshCore Messenger for Home Assistant
 
 A message inbox and message center for your [MeshCore](https://meshcore.co.uk) radio, right on your dashboards.
 
-It works on top of the [MeshCore integration](https://github.com/meshcore-dev/meshcore-ha), which talks to the radio. MeshCore Inbox keeps the messages, counts the new ones and gives you two cards:
+It works on top of the [MeshCore integration](https://github.com/meshcore-dev/meshcore-ha), which talks to the radio. MeshCore Messenger keeps the messages, counts the new ones and gives you two cards:
 
 - **Notification tile**: shows "2 new · Bob" when messages arrive. Tap it to read them and answer.
 - **Message center button**: opens the message center, where you can read every conversation and write a new message to a person or a group.
@@ -16,16 +16,16 @@ It works on top of the [MeshCore integration](https://github.com/meshcore-dev/me
 
 ## Install
 
-1. In Home Assistant, open **Settings → Marketplace**, add this repository (`https://github.com/Nuvolares/ha-meshcore-inbox`) and install **MeshCore Inbox**.
+1. In Home Assistant, open **Settings → Marketplace**, add this repository (`https://github.com/Nuvolares/ha-meshcore-messenger`) and install **MeshCore Messenger**.
 2. Restart Home Assistant.
-3. **Settings → Devices & services → Add integration → MeshCore Inbox**.
+3. **Settings → Devices & services → Add integration → MeshCore Messenger**.
 4. Choose your radio and which group messages should count as new.
 
 The cards are loaded automatically. You do not need to add a dashboard resource.
 
 ## Settings
 
-Change these any time under **Settings → Devices & services → MeshCore Inbox → Configure → Inbox**:
+Change these any time under **Settings → Devices & services → MeshCore Messenger → Configure → Inbox**:
 
 | Setting | What it does |
 | --- | --- |
@@ -35,28 +35,28 @@ Change these any time under **Settings → Devices & services → MeshCore Inbox
 
 ## The sensor
 
-`sensor.meshcore_inbox_unread_messages` is the number of new messages. Its attributes tell you who wrote last (`latest_from`), the text (`latest_text`), and which conversations have news. Use it in automations, or in a card's visibility rule so the notification tile only shows when there is something new:
+`sensor.meshcore_messenger_unread_messages` is the number of new messages. Its attributes tell you who wrote last (`latest_from`), the text (`latest_text`), and which conversations have news. Use it in automations, or in a card's visibility rule so the notification tile only shows when there is something new:
 
 ```yaml
 visibility:
   - condition: numeric_state
-    entity: sensor.meshcore_inbox_unread_messages
+    entity: sensor.meshcore_messenger_unread_messages
     above: 0
 ```
 
 ## Cards
 
-Add them from the card picker ("MeshCore Messages (notification)" and "MeshCore Message Center"), or in YAML:
+Add them from the card picker ("MeshCore Messenger: new messages" and "MeshCore Messenger: message center"), or in YAML:
 
 ```yaml
-type: custom:meshcore-inbox-card        # notification tile
+type: custom:meshcore-messenger-card        # notification tile
 name: Messages
 color: blue                              # colour while there are new messages
 background: none                         # none (transparent) or glass
 ```
 
 ```yaml
-type: custom:meshcore-message-center-card   # button that opens the message center
+type: custom:meshcore-messenger-center-card   # button that opens the message center
 name: Messages
 icon: mdi:forum
 background: glass                            # glass (default) or none
@@ -91,11 +91,11 @@ Allowed people can check and control your home by sending your radio a **direct 
 
 ### Set it up
 
-1. **Make an assistant for the mesh.** In your AI integration (for example **Claude**), add a new conversation agent, for example "Mesh assistant". Under **Control Home Assistant** choose only **MeshCore remote control**. Do not give it **Assist**: that would let it switch devices directly, without the code, and MeshCore Inbox refuses such an assistant.
-2. **MeshCore Inbox → Configure → Remote control:** turn it on, choose the allowed people (people your radio knows), the device types, and the assistant from step 1.
+1. **Make an assistant for the mesh.** In your AI integration (for example **Claude**), add a new conversation agent, for example "Mesh assistant". Under **Control Home Assistant** choose only **MeshCore remote control**. Do not give it **Assist**: that would let it switch devices directly, without the code, and MeshCore Messenger refuses such an assistant.
+2. **MeshCore Messenger → Configure → Remote control:** turn it on, choose the allowed people (people your radio knows), the device types, and the assistant from step 1.
 3. Write `!ha what's on?` to your radio from an allowed radio.
 
-`switch.meshcore_inbox_remote_control` turns it on and off. `sensor.meshcore_inbox_remote_control_status` is **Ready**, **Off** or **Needs attention**; its `problem` attribute (and a repair under **Settings → Repairs**) says what is missing.
+`switch.meshcore_messenger_remote_control` turns it on and off. `sensor.meshcore_messenger_remote_control_status` is **Ready**, **Off** or **Needs attention**; its `problem` attribute (and a repair under **Settings → Repairs**) says what is missing.
 
 | Setting | What it does |
 | --- | --- |
@@ -115,8 +115,8 @@ Allowed people can check and control your home by sending your radio a **direct 
 
 | Action | What it does |
 | --- | --- |
-| `meshcore_inbox.mark_read` | Marks one conversation (or all of them) as read. |
-| `meshcore_inbox.clear_conversation` | Deletes the stored messages of one conversation from Home Assistant. |
+| `meshcore_messenger.mark_read` | Marks one conversation (or all of them) as read. |
+| `meshcore_messenger.clear_conversation` | Deletes the stored messages of one conversation from Home Assistant. |
 
 A conversation is written as `dm:` plus the first 12 characters of the other radio's key for a person, or `ch:` plus the channel number for a group (for example `ch:1`).
 
@@ -124,4 +124,4 @@ Sending works through the MeshCore integration's own actions, `meshcore.send_mes
 
 ## Privacy
 
-Messages are stored only in your Home Assistant (`.storage/meshcore_inbox`). Removing the integration deletes them.
+Messages are stored only in your Home Assistant (`.storage/meshcore_messenger`). Removing the integration deletes them.

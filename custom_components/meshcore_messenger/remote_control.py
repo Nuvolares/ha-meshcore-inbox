@@ -477,7 +477,7 @@ class RemoteControl:
         problem = self.problem()
         if problem:
             self.update_issue()
-            await self._send(prefix, "Remote control is not set up correctly. Check MeshCore Inbox in Home Assistant.")
+            await self._send(prefix, "Remote control is not set up correctly. Check MeshCore Messenger in Home Assistant.")
             self._note(f"Not answered: {problem}")
             return
         sender.busy = True

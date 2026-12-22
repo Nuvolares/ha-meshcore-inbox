@@ -1,14 +1,15 @@
-"""Constants for MeshCore Inbox."""
+"""Constants for MeshCore Messenger."""
 
 from homeassistant.const import Platform
 
-DOMAIN = "meshcore_inbox"
+DOMAIN = "meshcore_messenger"
 MESHCORE_DOMAIN = "meshcore"
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 
 PLATFORMS = [Platform.SENSOR, Platform.SWITCH]
 
 STORAGE_KEY = DOMAIN
+OLD_STORAGE_KEY = "meshcore_inbox"  # the name before 0.5.0
 STORAGE_VERSION = 1
 
 CONF_MESHCORE_ENTRY = "meshcore_entry_id"
@@ -29,7 +30,7 @@ CONF_REMOTE_CONFIRM = "remote_confirm_seconds"
 CONF_REMOTE_LIMIT = "remote_hourly_limit"
 CONF_REMOTE_NOTIFY = "remote_notify"
 CONF_REMOTE_ANNOUNCE = "remote_announce"
-REMOTE_API_ID = "meshcore_inbox_remote"
+REMOTE_API_ID = "meshcore_messenger_remote"
 REMOTE_API_NAME = "MeshCore remote control"
 ISSUE_REMOTE_AGENT = "remote_agent_unsafe"
 
@@ -37,5 +38,5 @@ EVENT_MESSAGE = "meshcore_message"
 EVENT_DELIVERY = "meshcore_delivery_update"
 EVENT_CHANGED = f"{DOMAIN}_changed"
 
-FRONTEND_FILE = "meshcore-inbox-card.js"
+FRONTEND_FILE = "meshcore-messenger-card.js"
 FRONTEND_URL = f"/{DOMAIN}/{FRONTEND_FILE}"

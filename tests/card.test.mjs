@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { askText, byteLength, byteLimit, deliveryText, dmKey, esc, fmtTime, mention, personByName, preview, recipients, tileState } from "../custom_components/meshcore_inbox/frontend/meshcore-inbox-card.js";
+import { askText, byteLength, byteLimit, deliveryText, dmKey, esc, fmtTime, mention, personByName, preview, recipients, tileState } from "../custom_components/meshcore_messenger/frontend/meshcore-messenger-card.js";
 
 test("byte limits follow the firmware", () => {
   assert.equal(byteLength("hé"), 3);

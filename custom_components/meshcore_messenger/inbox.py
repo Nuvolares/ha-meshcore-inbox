@@ -1,4 +1,4 @@
-"""Message store and unread logic for MeshCore Inbox (no Home Assistant imports, so it is unit-tested alone).
+"""Message store and unread logic for MeshCore Messenger (no Home Assistant imports, so it is unit-tested alone).
 
 A conversation is either a person (direct messages, key ``dm:<12-char pubkey prefix>``)
 or a group (a channel, key ``ch:<channel index>``). Every message gets a running

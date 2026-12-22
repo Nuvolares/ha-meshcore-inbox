@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0 — 2026-12-22
+
+- **Renamed to MeshCore Messenger** (it does more than keep an inbox now: messages, a message center and remote control). Everything was renamed, the internal name too:
+  - Integration `meshcore_messenger`, repository `Nuvolares/ha-meshcore-messenger` (the old address forwards).
+  - Entities `sensor.meshcore_messenger_unread_messages`, `sensor.meshcore_messenger_remote_control_status`, `switch.meshcore_messenger_remote_control`.
+  - Cards `custom:meshcore-messenger-card` and `custom:meshcore-messenger-center-card`; actions `meshcore_messenger.mark_read` and `meshcore_messenger.clear_conversation`.
+  - The assistant tool set is now `meshcore_messenger_remote`: choose "MeshCore remote control" again in your mesh assistant's settings.
+- **Moving over from MeshCore Inbox:** set up MeshCore Messenger, then delete MeshCore Inbox. Your stored conversations are taken over automatically the first time MeshCore Messenger starts. Settings are not: choose them again under Configure. Change cards and automations to the new names.
+
 ## 0.4.0 — 2026-12-22
 
 - **Remote control over direct messages.** Allowed people write `!ha <request>` to your radio and your assistant (for example Claude) answers in short messages. It can look things up and propose changes; a change only happens after the person replies with a fresh 3-digit code. `!ha` alone starts a session without the command, `!end` stops it.

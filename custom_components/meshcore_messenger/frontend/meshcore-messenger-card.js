@@ -1,26 +1,26 @@
 /*
- * MeshCore Inbox cards (served by the meshcore_inbox integration)
+ * MeshCore Messenger cards (served by the meshcore_messenger integration)
  *
  * Notification tile — shows how many new messages arrived; tap to read and answer them:
- *   type: custom:meshcore-inbox-card
+ *   type: custom:meshcore-messenger-card
  *   name: Messages                      # optional
  *   icon: mdi:message-badge             # optional
  *   color: blue                         # optional, any HA colour name or CSS colour
  *   background: none                    # none (transparent, like a tile inside a list) or glass
  *
  * Message center button — opens the message center to write to a person or a group:
- *   type: custom:meshcore-message-center-card
+ *   type: custom:meshcore-messenger-center-card
  *   name: Messages                      # optional
  *   icon: mdi:forum                     # optional
  *   background: glass                   # glass (default) or none
  *
- * Both need the MeshCore Inbox integration (Settings → Devices & services). Messages are sent
+ * Both need the MeshCore Messenger integration (Settings → Devices & services). Messages are sent
  * through the MeshCore integration's own actions (meshcore.send_message / send_channel_message).
  */
 
 const VERSION = "0.3.0";
-const DOMAIN = "meshcore_inbox";
-const ENTITY = "sensor.meshcore_inbox_unread_messages";
+const DOMAIN = "meshcore_messenger";
+const ENTITY = "sensor.meshcore_messenger_unread_messages";
 const TEXT_MAX_BYTES = 160; // MeshCore firmware MAX_TEXT_LEN
 const Base = typeof HTMLElement !== "undefined" ? HTMLElement : class {};
 
@@ -148,7 +148,7 @@ const hub = {
     if (rev !== this.rev) {
       this.rev = rev;
       if (st) this.reload();
-      else { this.error = "MeshCore Inbox is not set up"; this.emit(); }
+      else { this.error = "MeshCore Messenger is not set up"; this.emit(); }
     }
   },
   async reload() {
@@ -252,7 +252,7 @@ class TileBase extends Base {
   }
 }
 
-class MeshCoreInboxCard extends TileBase {
+class MeshCoreMessengerCard extends TileBase {
   static defaultBackground = "none";
 
   static getStubConfig() {
@@ -260,7 +260,7 @@ class MeshCoreInboxCard extends TileBase {
   }
 
   static getConfigElement() {
-    return document.createElement("meshcore-inbox-card-editor");
+    return document.createElement("meshcore-messenger-card-editor");
   }
 
   getGridOptions() {
@@ -294,7 +294,7 @@ class MeshCoreInboxCard extends TileBase {
   }
 }
 
-class MeshCoreMessageCenterCard extends TileBase {
+class MeshCoreMessengerCenterCard extends TileBase {
   static defaultBackground = "glass";
 
   static getStubConfig() {
@@ -302,7 +302,7 @@ class MeshCoreMessageCenterCard extends TileBase {
   }
 
   static getConfigElement() {
-    return document.createElement("meshcore-message-center-card-editor");
+    return document.createElement("meshcore-messenger-center-card-editor");
   }
 
   getGridOptions() {
@@ -918,7 +918,7 @@ const BG_SELECT = { select: { mode: "dropdown", options: [
   { value: "none", label: "Transparent (like a tile inside a list)" },
   { value: "glass", label: "Glass card" }] } };
 
-class MeshCoreInboxCardEditor extends FormEditor {
+class MeshCoreMessengerCardEditor extends FormEditor {
   static labels = { name: "Name", icon: "Icon (optional)", color: "Colour when there are new messages", background: "Background" };
   static schema = [
     { name: "name", selector: { text: {} } },
@@ -928,7 +928,7 @@ class MeshCoreInboxCardEditor extends FormEditor {
   ];
 }
 
-class MeshCoreMessageCenterCardEditor extends FormEditor {
+class MeshCoreMessengerCenterCardEditor extends FormEditor {
   static labels = { name: "Name", icon: "Icon", color: "Icon colour", background: "Background" };
   static schema = [
     { name: "name", selector: { text: {} } },
@@ -940,16 +940,16 @@ class MeshCoreMessageCenterCardEditor extends FormEditor {
 
 if (typeof customElements !== "undefined") {
   const define = (n, c) => customElements.get(n) || customElements.define(n, c);
-  define("meshcore-inbox-card", MeshCoreInboxCard);
-  define("meshcore-message-center-card", MeshCoreMessageCenterCard);
-  define("meshcore-inbox-card-editor", MeshCoreInboxCardEditor);
-  define("meshcore-message-center-card-editor", MeshCoreMessageCenterCardEditor);
+  define("meshcore-messenger-card", MeshCoreMessengerCard);
+  define("meshcore-messenger-center-card", MeshCoreMessengerCenterCard);
+  define("meshcore-messenger-card-editor", MeshCoreMessengerCardEditor);
+  define("meshcore-messenger-center-card-editor", MeshCoreMessengerCenterCardEditor);
   window.customCards = window.customCards || [];
   for (const c of [
-    { type: "meshcore-inbox-card", name: "MeshCore Messages (notification)", description: "Shows new MeshCore messages; tap to read and answer them." },
-    { type: "meshcore-message-center-card", name: "MeshCore Message Center", description: "Button that opens the message center to write to a person or a group." },
+    { type: "meshcore-messenger-card", name: "MeshCore Messenger: new messages", description: "Shows new MeshCore messages; tap to read and answer them." },
+    { type: "meshcore-messenger-center-card", name: "MeshCore Messenger: message center", description: "Button that opens the message center to write to a person or a group." },
   ]) {
     if (!window.customCards.some((x) => x.type === c.type)) window.customCards.push({ ...c, preview: false });
   }
-  console.info(`%c MESHCORE-INBOX %c ${VERSION} `, "background:#6a74d3;color:#fff;border-radius:3px 0 0 3px", "background:#333;color:#fff;border-radius:0 3px 3px 0");
+  console.info(`%c MESHCORE-MESSENGER %c ${VERSION} `, "background:#6a74d3;color:#fff;border-radius:3px 0 0 3px", "background:#333;color:#fff;border-radius:0 3px 3px 0");
 }

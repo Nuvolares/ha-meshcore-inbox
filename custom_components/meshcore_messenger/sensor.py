@@ -23,7 +23,7 @@ NOTIFY_TEXT = {
 def device_info(entry: ConfigEntry) -> DeviceInfo:
     return DeviceInfo(
         identifiers={(DOMAIN, entry.entry_id)},
-        name="MeshCore Inbox",
+        name="MeshCore Messenger",
         manufacturer="Nuvolares",
         model="Message inbox",
         sw_version=VERSION,
@@ -49,7 +49,7 @@ class UnreadMessagesSensor(SensorEntity):
         self._ctl = ctl
         self._attr_unique_id = f"{entry.entry_id}_unread"
         self._attr_device_info = device_info(entry)
-        self.entity_id = "sensor.meshcore_inbox_unread_messages"
+        self.entity_id = "sensor.meshcore_messenger_unread_messages"
 
     async def async_added_to_hass(self) -> None:
         from . import SIGNAL_UPDATE
@@ -101,7 +101,7 @@ class RemoteStatusSensor(SensorEntity):
         self._ctl = ctl
         self._attr_unique_id = f"{entry.entry_id}_remote_status"
         self._attr_device_info = device_info(entry)
-        self.entity_id = "sensor.meshcore_inbox_remote_control_status"
+        self.entity_id = "sensor.meshcore_messenger_remote_control_status"
 
     async def async_added_to_hass(self) -> None:
         from . import SIGNAL_UPDATE

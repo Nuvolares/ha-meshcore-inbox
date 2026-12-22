@@ -1,6 +1,6 @@
 {
-  "domain": "meshcore_inbox",
-  "name": "MeshCore Inbox",
+  "domain": "meshcore_messenger",
+  "name": "MeshCore Messenger",
   "after_dependencies": [
     "conversation",
     "logbook",
@@ -13,11 +13,11 @@
     "http",
     "websocket_api"
   ],
-  "documentation": "https://github.com/Nuvolares/ha-meshcore-inbox",
+  "documentation": "https://github.com/Nuvolares/ha-meshcore-messenger",
   "integration_type": "service",
   "iot_class": "local_push",
-  "issue_tracker": "https://github.com/Nuvolares/ha-meshcore-inbox/issues",
+  "issue_tracker": "https://github.com/Nuvolares/ha-meshcore-messenger/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "0.4.0"
+  "version": "0.5.0"
 }

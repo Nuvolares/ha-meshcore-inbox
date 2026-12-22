@@ -2,7 +2,7 @@
   "config": {
     "step": {
       "user": {
-        "title": "MeshCore Inbox",
+        "title": "MeshCore Messenger",
         "description": "Keeps the messages your MeshCore radio receives, counts the new ones and adds a message center to your dashboards. Pick the radio and which group messages should count as new.",
         "data": {
           "meshcore_entry_id": "Radio",
@@ -19,15 +19,15 @@
       }
     },
     "abort": {
-      "single_instance_allowed": "MeshCore Inbox is already set up.",
-      "already_configured": "MeshCore Inbox is already set up.",
+      "single_instance_allowed": "MeshCore Messenger is already set up.",
+      "already_configured": "MeshCore Messenger is already set up.",
       "no_meshcore": "Set up the MeshCore integration with your radio first."
     }
   },
   "options": {
     "step": {
       "init": {
-        "title": "MeshCore Inbox settings",
+        "title": "MeshCore Messenger settings",
         "menu_options": {
           "general": "Inbox",
           "remote": "Remote control"
@@ -150,7 +150,7 @@
   "issues": {
     "remote_agent_unsafe": {
       "title": "MeshCore remote control is not answering",
-      "description": "Remote control is on, but {problem}. Until this is fixed, requests over the mesh get no answer and nothing is changed.\n\nOpen MeshCore Inbox > Configure > Remote control to choose people and an assistant. The assistant must use only the \"MeshCore remote control\" tools (its Control Home Assistant setting)."
+      "description": "Remote control is on, but {problem}. Until this is fixed, requests over the mesh get no answer and nothing is changed.\n\nOpen MeshCore Messenger > Configure > Remote control to choose people and an assistant. The assistant must use only the \"MeshCore remote control\" tools (its Control Home Assistant setting)."
     }
   }
 }

@@ -1,15 +1,15 @@
-"""MeshCore Inbox: keeps the messages your MeshCore radio receives, counts the unread ones and serves a message center card.
+"""MeshCore Messenger: keeps the messages your MeshCore radio receives, counts the unread ones and serves a message center card.
 
 Works on top of the MeshCore integration (meshcore-dev/meshcore-ha), which talks to the radio.
 This integration listens to its ``meshcore_message`` events and stores every conversation in
-.storage/meshcore_inbox, so the history survives restarts.
+.storage/meshcore_messenger, so the history survives restarts.
 
-Entities: sensor.meshcore_inbox_unread_messages (number of new messages),
-switch.meshcore_inbox_remote_control and sensor.meshcore_inbox_remote_control_status.
+Entities: sensor.meshcore_messenger_unread_messages (number of new messages),
+switch.meshcore_messenger_remote_control and sensor.meshcore_messenger_remote_control_status.
 Remote control: allowed people control chosen device types by direct message (see remote.py).
-Services: meshcore_inbox.mark_read, meshcore_inbox.clear_conversation.
-Cards (served by this integration): custom:meshcore-inbox-card (notification tile)
-and custom:meshcore-message-center-card (button that opens the message center).
+Services: meshcore_messenger.mark_read, meshcore_messenger.clear_conversation.
+Cards (served by this integration): custom:meshcore-messenger-card (notification tile)
+and custom:meshcore-messenger-center-card (button that opens the message center).
 """
 
 from __future__ import annotations
@@ -48,6 +48,7 @@ from .const import (
     FRONTEND_FILE,
     FRONTEND_URL,
     MESHCORE_DOMAIN,
+    OLD_STORAGE_KEY,
     PLATFORMS,
     STORAGE_KEY,
     STORAGE_VERSION,
@@ -85,10 +86,22 @@ class InboxController:
 
     async def async_load(self) -> None:
         data = await self.store.async_load()
+        if data is None:
+            data = await self._take_over_old_inbox()
         opts = self.entry.options
         self.inbox = Inbox.from_dict(
             data, keep=int(opts.get(CONF_KEEP, DEFAULT_KEEP)), notify=opts.get(CONF_NOTIFY, NOTIFY_PRIVATE)
         )
+
+    async def _take_over_old_inbox(self) -> dict[str, Any] | None:
+        """Version 0.4 and older were called MeshCore Inbox: carry their stored conversations over once."""
+        old = Store(self.hass, STORAGE_VERSION, OLD_STORAGE_KEY)
+        data = await old.async_load()
+        if data:
+            await self.store.async_save(data)
+            await old.async_remove()
+            _LOGGER.info("Took over %s conversations from MeshCore Inbox", len(data.get("conversations") or {}))
+        return data
 
     @callback
     def changed(self) -> None:
@@ -146,7 +159,7 @@ class InboxController:
 def get_controller(hass: HomeAssistant) -> InboxController:
     ctl = hass.data.get(DOMAIN)
     if ctl is None:
-        raise ServiceValidationError("MeshCore Inbox is not set up")
+        raise ServiceValidationError("MeshCore Messenger is not set up")
     return ctl
 
 
