@@ -31,7 +31,27 @@ Change these any time under **Settings → Devices & services → MeshCore Messe
 | --- | --- |
 | New messages from groups | Direct messages always count as new. Choose whether group messages count too: every group, every group except **Public** (the default; Public is shared with everyone on the mesh and can be busy), or none. Every message is kept either way. |
 | Messages kept per conversation | Older messages are removed once a conversation holds more than this (default 100). |
-| Add people to the radio automatically | On by default. Your radio can only read direct messages from people saved on it, and the MeshCore integration only lists the radios it hears without saving them. With this on, every person whose radio announces itself is saved on yours (checked once a minute), so they can write to you. When off, a person is saved the first time you write to them. |
+| Add people to the radio automatically | On by default. Your radio can only read direct messages from people saved on it, and the MeshCore integration only lists the radios it hears without saving them. With this on, every person whose radio announces itself is saved on yours (checked once a minute), so they can write to you. When off, a person is saved the first time you write to them. Saving pauses once the radio's contact list is 85% full, so there is always room for the people you write to. |
+| Keep the radio's firmware update off | Off by default. Turn it on when your radio runs a custom firmware build (for example one with WiFi or a fixed Bluetooth PIN). The MeshCore integration offers the stock firmware as an update; installing it would replace your build and the radio could drop off WiFi. With this on, that update entity is kept turned off, and turned off again right away if someone turns it on. |
+
+## Groups and rooms
+
+A **group** is a shared chat: everyone whose radio holds the group's key reads it. **Public** is the group every radio shares. A **private group** has a random key you hand out yourself; a **hashtag group** (`#name`) is open to anyone who knows its name. Your radio holds a fixed number of groups (often 8). A **room** is a server on the mesh that keeps posts for the people who log in to it.
+
+Open the message center and tap **Groups** (administrators):
+
+- **Create group**: your radio makes a new random key. You get the key, a link and a QR code to share. MeshCore apps can scan the code or open the link.
+- **Join group**: paste a group link, or type the name and key. A hashtag group needs only its name.
+- **Share** a group you are in, or **Leave** it (its messages are removed from the message center; Public can't be left).
+- **Join room**: pick a room your radio has heard and type its password (empty for an open room). Its posts show up as a conversation; write there to post.
+
+The same is in **Configure → Groups and rooms**.
+
+## Safeguards
+
+- **Radio contacts** (`sensor.meshcore_messenger_radio_contacts`): how many contacts are saved on your radio, with its capacity and how full it is. From 85% a repair appears under **Settings → Repairs** and saving people automatically pauses. Remove contacts you don't need (repeaters, people you never write to) to make room; the repair goes away by itself.
+- **Firmware**: see "Keep the radio's firmware update off" above.
+- Remote control has an hourly limit per person, a confirmation code for every change and a notice to your phone for every change (see below).
 
 ## The sensor
 

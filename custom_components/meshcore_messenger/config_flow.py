@@ -26,7 +26,9 @@ from .const import (
     CONF_KEEP,
     CONF_MESHCORE_ENTRY,
     CONF_NOTIFY,
+    CONF_PROTECT_FIRMWARE,
     DEFAULT_AUTO_ADD,
+    DEFAULT_PROTECT_FIRMWARE,
     DEFAULT_KEEP,
     CONF_REMOTE_AGENT,
     CONF_REMOTE_ANNOUNCE,
@@ -42,6 +44,7 @@ from .const import (
     MESHCORE_DOMAIN,
 )
 from .contacts import PERSON, all_contacts, coordinator_for, prefix_of
+from .radio import RadioError, create_group, heard_rooms, join_group, join_room, leave_group, list_groups, share_group
 from .inbox import NOTIFY_CHOICES, NOTIFY_PRIVATE
 from .remote import (
     DEFAULT_CONFIRM_SECONDS,
@@ -58,6 +61,7 @@ def _options(user_input: dict[str, Any]) -> dict[str, Any]:
         CONF_NOTIFY: user_input[CONF_NOTIFY],
         CONF_KEEP: int(user_input[CONF_KEEP]),
         CONF_AUTO_ADD: bool(user_input.get(CONF_AUTO_ADD, DEFAULT_AUTO_ADD)),
+        CONF_PROTECT_FIRMWARE: bool(user_input.get(CONF_PROTECT_FIRMWARE, DEFAULT_PROTECT_FIRMWARE)),
     }
 
 
@@ -71,6 +75,9 @@ def _options_schema(current: dict[str, Any]) -> vol.Schema:
                 NumberSelectorConfig(min=10, max=1000, step=10, mode=NumberSelectorMode.BOX)
             ),
             vol.Required(CONF_AUTO_ADD, default=current.get(CONF_AUTO_ADD, DEFAULT_AUTO_ADD)): BooleanSelector(),
+            vol.Required(
+                CONF_PROTECT_FIRMWARE, default=current.get(CONF_PROTECT_FIRMWARE, DEFAULT_PROTECT_FIRMWARE)
+            ): BooleanSelector(),
         }
     )
 
@@ -110,7 +117,7 @@ class MeshCoreMessengerConfigFlow(ConfigFlow, domain=DOMAIN):
 
 class MeshCoreMessengerOptionsFlow(OptionsFlow):
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        return self.async_show_menu(step_id="init", menu_options=["general", "remote"])
+        return self.async_show_menu(step_id="init", menu_options=["general", "remote", "groups"])
 
     async def async_step_general(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is not None:
@@ -151,6 +158,155 @@ class MeshCoreMessengerOptionsFlow(OptionsFlow):
                 return self.async_create_entry(data=data)
             current = {**current, **user_input}
         return self.async_show_form(step_id="remote", data_schema=self._remote_schema(current), errors=errors)
+
+    # ------------------------------------------------------------ groups and rooms
+
+    async def async_step_groups(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        return self.async_show_menu(
+            step_id="groups",
+            menu_options=["group_create", "group_join", "room_join", "group_share", "group_leave"],
+            description_placeholders={"groups": await self._groups_text()},
+        )
+
+    async def _groups_text(self) -> str:
+        try:
+            data = await list_groups(self.hass)
+        except RadioError as ex:
+            return f"(could not read your radio: {ex})"
+        names = ", ".join(g["name"] for g in data["groups"]) or "none"
+        return f"{names} ({len(data['groups'])} of {data['max_groups']} slots used)"
+
+    async def _group_choices(self, with_public: bool) -> list[dict[str, str]]:
+        try:
+            groups = (await list_groups(self.hass))["groups"]
+        except RadioError:
+            return []
+        return [
+            {"value": str(g["channel_idx"]), "label": g["name"]}
+            for g in groups
+            if with_public or not g["public"]
+        ]
+
+    def _done(self, reason: str, placeholders: dict[str, str]) -> ConfigFlowResult:
+        return self.async_abort(reason=reason, description_placeholders=placeholders)
+
+    async def async_step_group_create(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
+        placeholders = {"error": ""}
+        if user_input is not None:
+            try:
+                result = await create_group(self.hass, user_input["name"])
+            except RadioError as ex:
+                errors["base"] = "radio"
+                placeholders["error"] = str(ex)
+            else:
+                return self._done("group_created", _share_placeholders(result))
+        return self.async_show_form(
+            step_id="group_create",
+            data_schema=vol.Schema({vol.Required("name"): TextSelector()}),
+            errors=errors,
+            description_placeholders=placeholders,
+        )
+
+    async def async_step_group_join(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
+        placeholders = {"error": ""}
+        if user_input is not None:
+            try:
+                result = await join_group(self.hass, user_input["name"], user_input.get("key"))
+            except RadioError as ex:
+                errors["base"] = "radio"
+                placeholders["error"] = str(ex)
+            else:
+                return self._done("group_joined", {"name": result["name"]})
+        return self.async_show_form(
+            step_id="group_join",
+            data_schema=vol.Schema({vol.Required("name"): TextSelector(), vol.Optional("key"): TextSelector()}),
+            errors=errors,
+            description_placeholders=placeholders,
+        )
+
+    async def async_step_group_share(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
+        placeholders = {"error": ""}
+        if user_input is not None:
+            try:
+                result = await share_group(self.hass, int(user_input["group"]))
+            except RadioError as ex:
+                errors["base"] = "radio"
+                placeholders["error"] = str(ex)
+            else:
+                return self._done("group_shared", _share_placeholders(result))
+        choices = await self._group_choices(with_public=True)
+        if not choices:
+            return self._done("no_groups", {})
+        return self.async_show_form(
+            step_id="group_share",
+            data_schema=vol.Schema(
+                {vol.Required("group"): SelectSelector(SelectSelectorConfig(options=choices, mode=SelectSelectorMode.LIST))}
+            ),
+            errors=errors,
+            description_placeholders=placeholders,
+        )
+
+    async def async_step_group_leave(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
+        placeholders = {"error": ""}
+        choices = await self._group_choices(with_public=False)
+        if user_input is not None:
+            name = next((c["label"] for c in choices if c["value"] == user_input["group"]), user_input["group"])
+            if not user_input.get("confirm"):
+                errors["confirm"] = "confirm_leave"
+            else:
+                try:
+                    await leave_group(self.hass, int(user_input["group"]))
+                except RadioError as ex:
+                    errors["base"] = "radio"
+                    placeholders["error"] = str(ex)
+                else:
+                    return self._done("group_left", {"name": name})
+        if not choices:
+            return self._done("no_groups", {})
+        return self.async_show_form(
+            step_id="group_leave",
+            data_schema=vol.Schema(
+                {
+                    vol.Required("group"): SelectSelector(SelectSelectorConfig(options=choices, mode=SelectSelectorMode.LIST)),
+                    vol.Required("confirm", default=False): BooleanSelector(),
+                }
+            ),
+            errors=errors,
+            description_placeholders=placeholders,
+        )
+
+    async def async_step_room_join(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
+        placeholders = {"error": ""}
+        rooms = heard_rooms(self.hass)
+        if user_input is not None:
+            try:
+                result = await join_room(self.hass, user_input["room"], user_input.get("password") or "")
+            except RadioError as ex:
+                errors["base"] = "radio"
+                placeholders["error"] = str(ex)
+            else:
+                return self._done("room_joined", {"name": result["name"]})
+        if not rooms:
+            return self._done("no_rooms", {})
+        options = [
+            {"value": r["pubkey_prefix"], "label": f"{r['name']}{' (saved)' if r['saved'] else ''}"} for r in rooms
+        ]
+        return self.async_show_form(
+            step_id="room_join",
+            data_schema=vol.Schema(
+                {
+                    vol.Required("room"): SelectSelector(SelectSelectorConfig(options=options, mode=SelectSelectorMode.DROPDOWN)),
+                    vol.Optional("password"): TextSelector(),
+                }
+            ),
+            errors=errors,
+            description_placeholders=placeholders,
+        )
 
     def _remote_schema(self, current: dict[str, Any]) -> vol.Schema:
         # People: everyone the radio knows, plus whoever is already allowed.
@@ -200,3 +356,7 @@ class MeshCoreMessengerOptionsFlow(OptionsFlow):
                 vol.Required(CONF_REMOTE_ANNOUNCE, default=current.get(CONF_REMOTE_ANNOUNCE, False)): BooleanSelector(),
             }
         )
+
+
+def _share_placeholders(result: dict[str, Any]) -> dict[str, str]:
+    return {"name": result["name"], "key": result["key"], "link": result.get("link") or ""}

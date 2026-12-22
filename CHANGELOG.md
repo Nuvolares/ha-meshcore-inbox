@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0 — 2026-12-22
+
+- **Groups and rooms.** In the message center tap **Groups**: create a private group (random key, shared as key, link or QR code), join a group (link, name and key, or just #hashtag), share or leave a group, and join a room (log in with its password). The same is in **Configure → Groups and rooms**.
+- **Safeguards, so you don't have to remember:**
+  - New sensor `sensor.meshcore_messenger_radio_contacts`: saved contacts and the radio's capacity. From 85% full a repair explains what to do, and saving people automatically pauses.
+  - New setting **Keep the radio's firmware update off** (Configure → Inbox) for radios with a custom firmware build: the MeshCore integration's firmware update for your radio stays turned off, and is turned off again right away if someone turns it on.
+
 ## 0.5.0 — 2026-12-22
 
 - **Renamed to MeshCore Messenger** (it does more than keep an inbox now: messages, a message center and remote control). Everything was renamed, the internal name too:

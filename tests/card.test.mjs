@@ -62,3 +62,19 @@ test("asking a group member to connect", () => {
   assert.equal(personByName(people, "Club"), null);
   assert.equal(personByName(people, "Bob"), null);
 });
+
+test("group forms", async () => {
+  const { isGroupKey, joinProblem, contactsText } = await import("../custom_components/meshcore_messenger/frontend/meshcore-messenger-card.js");
+  assert.ok(isGroupKey("000102030405060708090a0b0c0d0e0f"));
+  assert.ok(isGroupKey("00010203 04050607-08090a0b:0c0d0e0f"));
+  assert.ok(!isGroupKey("abc"));
+  assert.equal(joinProblem("#hike", ""), "");
+  assert.equal(joinProblem("meshcore://channel/add?name=X&secret=00", ""), "");
+  assert.equal(joinProblem("Club", "000102030405060708090a0b0c0d0e0f"), "");
+  assert.match(joinProblem("Club", ""), /needs its key/);
+  assert.match(joinProblem("Club", "zz"), /32 characters/);
+  assert.match(joinProblem("", ""), /name/);
+  assert.equal(contactsText({ saved: 12, max: 350, percent: 3, state: "ok" }), "12 of 350 contacts saved on your radio (3%)");
+  assert.match(contactsText({ saved: 300, max: 350, percent: 86, state: "nearly_full" }), /nearly full/);
+  assert.equal(contactsText({ saved: null }), "");
+});

@@ -12,6 +12,18 @@ from homeassistant.core import HomeAssistant, callback
 
 from .const import DOMAIN
 from .contacts import all_contacts, coordinator_for, find_contact, prefix_of, refresh_radio_contacts
+from .radio import (
+    RadioError,
+    create_group,
+    failed,
+    heard_rooms,
+    join_group,
+    join_room,
+    leave_group,
+    list_groups,
+    radio_command,
+    share_group,
+)
 
 
 def _ctl(hass: HomeAssistant):
@@ -26,31 +38,12 @@ def async_register_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_set_name)
     websocket_api.async_register_command(hass, ws_advertise)
     websocket_api.async_register_command(hass, ws_connect)
-
-
-async def _radio_command(hass: HomeAssistant, command: str) -> Any:
-    """Run a command on the radio through the MeshCore integration's execute_command action."""
-    ctl = _ctl(hass)
-    data: dict[str, Any] = {"command": command}
-    if ctl is not None and ctl.meshcore_entry_id:
-        data["entry_id"] = ctl.meshcore_entry_id
-    return await hass.services.async_call(
-        "meshcore", "execute_command", data, blocking=True, return_response=True
-    )
-
-
-def _failed(response: Any) -> str | None:
-    """The error text in an execute_command response, if it reports one.
-
-    The MeshCore integration answers None when the radio is not connected or the
-    command is unknown, and a dict with an "error" key when the radio refused it.
-    """
-    if response is None:
-        return "the radio is not connected"
-    if isinstance(response, dict) and response.get("error"):
-        detail = response.get("detail")
-        return f"{response['error']}{f' ({detail})' if detail else ''}"
-    return None
+    websocket_api.async_register_command(hass, ws_groups)
+    websocket_api.async_register_command(hass, ws_create_group)
+    websocket_api.async_register_command(hass, ws_join_group)
+    websocket_api.async_register_command(hass, ws_leave_group)
+    websocket_api.async_register_command(hass, ws_share_group)
+    websocket_api.async_register_command(hass, ws_join_room)
 
 
 async def save_contact(hass: HomeAssistant, prefix: str) -> str | None:
@@ -64,7 +57,7 @@ async def save_contact(hass: HomeAssistant, prefix: str) -> str | None:
         return "your radio has not heard this person announce themselves"
     if contact.get("added_to_node") is not False:
         return None
-    err = _failed(await _radio_command(hass, f"add_contact {prefix_of(contact)}"))
+    err = failed(await radio_command(hass, f"add_contact {prefix_of(contact)}"))
     if err is None:
         await refresh_radio_contacts(coordinator)
     return err
@@ -98,9 +91,9 @@ async def ws_set_name(hass: HomeAssistant, connection: websocket_api.ActiveConne
         connection.send_error(msg["id"], "invalid_name", "Use 1 to 31 characters (emoji count as up to 4).")
         return
     try:
-        err = _failed(await _radio_command(hass, f"set_name {shlex.quote(name)}"))
+        err = failed(await radio_command(hass, f"set_name {shlex.quote(name)}"))
         if err is None:
-            await _radio_command(hass, "send_advert true")
+            await radio_command(hass, "send_advert true")
     except Exception as ex:  # noqa: BLE001 - shown to the user as is
         err = str(ex)
     if err:
@@ -117,7 +110,7 @@ async def ws_set_name(hass: HomeAssistant, connection: websocket_api.ActiveConne
 async def ws_advertise(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Send a flood advert: tells every radio in reach (through repeaters) your name and key."""
     try:
-        err = _failed(await _radio_command(hass, "send_advert true"))
+        err = failed(await radio_command(hass, "send_advert true"))
     except Exception as ex:  # noqa: BLE001
         err = str(ex)
     if err:
@@ -167,3 +160,86 @@ def ws_mark_read(hass: HomeAssistant, connection: websocket_api.ActiveConnection
     if ctl.inbox.mark_read(msg.get("conversation")):
         ctl.changed()
     connection.send_result(msg["id"], {"unread": ctl.inbox.total_unread()})
+
+
+# ---------------------------------------------------------------- groups and rooms
+
+
+async def _answer(connection: websocket_api.ActiveConnection, msg: dict[str, Any], job, what: str) -> None:
+    try:
+        result = await job
+    except RadioError as ex:
+        connection.send_error(msg["id"], "failed", f"{what}: {ex}")
+        return
+    except Exception as ex:  # noqa: BLE001 - shown to the user as is
+        connection.send_error(msg["id"], "failed", f"{what}: {ex}")
+        return
+    connection.send_result(msg["id"], result or {})
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/groups"})
+@websocket_api.async_response
+async def ws_groups(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """The groups on your radio and the rooms it heard."""
+
+    async def job():
+        data = await list_groups(hass)
+        data["rooms"] = heard_rooms(hass)
+        return data
+
+    await _answer(connection, msg, job(), "Could not read your groups")
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/create_group", vol.Required("name"): vol.All(str, vol.Length(min=1, max=64))}
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_create_group(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    await _answer(connection, msg, create_group(hass, msg["name"]), "Could not create the group")
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/join_group",
+        vol.Required("name"): vol.All(str, vol.Length(min=1, max=512)),
+        vol.Optional("key"): vol.All(str, vol.Length(max=128)),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_join_group(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    await _answer(connection, msg, join_group(hass, msg["name"], msg.get("key")), "Could not join the group")
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/leave_group", vol.Required("channel_idx"): vol.All(int, vol.Range(min=1, max=255))}
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_leave_group(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    await _answer(connection, msg, leave_group(hass, msg["channel_idx"]), "Could not leave the group")
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/share_group", vol.Required("channel_idx"): vol.All(int, vol.Range(min=0, max=255))}
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_share_group(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    await _answer(connection, msg, share_group(hass, msg["channel_idx"]), "Could not share the group")
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/join_room",
+        vol.Required("pubkey_prefix"): vol.All(str, vol.Length(min=12, max=64)),
+        vol.Optional("password", default=""): vol.All(str, vol.Length(max=15)),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_join_room(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    await _answer(
+        connection, msg, join_room(hass, msg["pubkey_prefix"][:12].lower(), msg["password"]), "Could not join the room"
+    )

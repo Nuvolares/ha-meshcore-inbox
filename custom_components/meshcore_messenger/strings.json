@@ -30,7 +30,8 @@
         "title": "MeshCore Messenger settings",
         "menu_options": {
           "general": "Inbox",
-          "remote": "Remote control"
+          "remote": "Remote control",
+          "groups": "Groups and rooms"
         }
       },
       "general": {
@@ -38,12 +39,14 @@
         "data": {
           "notify_channels": "New messages from groups",
           "keep_messages": "Messages kept per conversation",
-          "auto_add_people": "Add people to the radio automatically"
+          "auto_add_people": "Add people to the radio automatically",
+          "keep_firmware_update_off": "Keep the radio's firmware update off"
         },
         "data_description": {
           "notify_channels": "Direct messages always count as new. All messages are kept either way.",
           "keep_messages": "Older messages are removed once a conversation has more than this.",
-          "auto_add_people": "The radio can only read direct messages from people saved on it. When on, everyone whose radio announces itself is saved on yours, so they can write to you. When off, a person is saved when you first write to them."
+          "auto_add_people": "The radio can only read direct messages from people saved on it. When on, everyone whose radio announces itself is saved on yours, so they can write to you. When off, a person is saved when you first write to them. Saving pauses when the radio's contact list is 85% full, so there is always room for the people you write to.",
+          "keep_firmware_update_off": "Turn on when your radio runs a custom firmware build (for example one with WiFi). Installing the stock firmware from Home Assistant would replace it, and your radio would drop off WiFi. When on, the MeshCore integration's firmware update for your radio is kept turned off, even if someone turns it back on."
         }
       },
       "remote": {
@@ -73,12 +76,78 @@
           "remote_notify": "Notify actions (for example mobile_app_your_phone) that are told about every change and every refused stranger. Empty: a Home Assistant notification instead.",
           "remote_announce": "Sends the result of each change by direct message to the other allowed people too."
         }
+      },
+      "groups": {
+        "title": "Groups and rooms",
+        "description": "Groups on your radio: {groups}.\n\nA group is a shared chat: everyone whose radio holds the group's key reads it. A private group has a secret key you give to the people you invite. A hashtag group (#name) is open: anyone who knows the name can join. A room is a server on the mesh that keeps posts for people who log in.",
+        "menu_options": {
+          "group_create": "Create a private group",
+          "group_join": "Join a group",
+          "room_join": "Join a room",
+          "group_share": "Share a group",
+          "group_leave": "Leave a group"
+        }
+      },
+      "group_create": {
+        "title": "Create a private group",
+        "description": "Your radio makes a new random key. Afterwards you see the key and a link to give to the people you invite.{error}",
+        "data": {
+          "name": "Group name"
+        },
+        "data_description": {
+          "name": "Up to 31 characters. A name that starts with # makes an open hashtag group instead."
+        }
+      },
+      "group_join": {
+        "title": "Join a group",
+        "description": "Paste the group link someone shared (meshcore://channel/…), or type the group's name and key. For a hashtag group, the name (for example #hiking) is enough.{error}",
+        "data": {
+          "name": "Group name or link",
+          "key": "Key"
+        },
+        "data_description": {
+          "key": "32 characters, 0-9 and a-f. Leave empty for a hashtag group."
+        }
+      },
+      "group_share": {
+        "title": "Share a group",
+        "description": "Pick the group whose name and key you want to give to someone.{error}",
+        "data": {
+          "group": "Group"
+        }
+      },
+      "group_leave": {
+        "title": "Leave a group",
+        "description": "Your radio stops reading the group and its messages are removed from the message center. You can join again with the key.{error}",
+        "data": {
+          "group": "Group",
+          "confirm": "Yes, leave this group"
+        }
+      },
+      "room_join": {
+        "title": "Join a room",
+        "description": "Rooms your radio heard announce themselves. Most rooms have a guest password; ask the room's owner. Leave it empty for an open room.{error}",
+        "data": {
+          "room": "Room",
+          "password": "Password"
+        }
       }
     },
     "error": {
       "bad_prefix": "Use one word of up to 10 characters, for example !ha.",
       "no_users": "Choose at least one person, or turn remote control off.",
-      "no_agent": "Choose the assistant that answers, or turn remote control off."
+      "no_agent": "Choose the assistant that answers, or turn remote control off.",
+      "radio": "Didn't work: {error}",
+      "confirm_leave": "Tick the box to confirm."
+    },
+    "abort": {
+      "group_created": "Group **{name}** is ready.\n\nGive these to the people you invite:\n\nKey: `{key}`\n\nLink (MeshCore apps can open it, or paste it under Join a group): `{link}`\n\nAnyone with the key can read the group, so share it privately.",
+      "group_joined": "You joined **{name}**. Its messages show up in the message center.",
+      "group_shared": "**{name}**\n\nKey: `{key}`\n\nLink: `{link}`\n\nAnyone with the key can read the group, so share it privately.",
+      "group_left": "You left **{name}**.",
+      "room_joined": "Logged in to **{name}**. Its posts show up in the message center; write there to post.",
+      "no_groups": "Your radio has no groups to choose from.",
+      "no_rooms": "Your radio hasn't heard any room announce itself yet. Rooms announce themselves now and then; try again later."
     }
   },
   "selector": {
@@ -117,6 +186,9 @@
           "ready": "Ready",
           "needs_attention": "Needs attention"
         }
+      },
+      "radio_contacts": {
+        "name": "Radio contacts"
       }
     },
     "switch": {
@@ -151,6 +223,10 @@
     "remote_agent_unsafe": {
       "title": "MeshCore remote control is not answering",
       "description": "Remote control is on, but {problem}. Until this is fixed, requests over the mesh get no answer and nothing is changed.\n\nOpen MeshCore Messenger > Configure > Remote control to choose people and an assistant. The assistant must use only the \"MeshCore remote control\" tools (its Control Home Assistant setting)."
+    },
+    "radio_contacts_nearly_full": {
+      "title": "Your MeshCore radio's contact list is nearly full",
+      "description": "Your radio has {saved} of {max} contacts saved ({percent}%). When it is full, it can't save anyone new, so you can't write to new people and their direct messages can't be read.\n\nSaving people automatically is paused. To make room, remove contacts you don't need in the MeshCore integration (or in the MeshCore app on your phone), for example repeaters and people you never write to. This notice goes away by itself once there is room again."
     }
   }
 }

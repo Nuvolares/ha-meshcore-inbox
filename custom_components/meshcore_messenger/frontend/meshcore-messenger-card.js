@@ -18,7 +18,7 @@
  * through the MeshCore integration's own actions (meshcore.send_message / send_channel_message).
  */
 
-const VERSION = "0.3.0";
+const VERSION = "0.6.0";
 const DOMAIN = "meshcore_messenger";
 const ENTITY = "sensor.meshcore_messenger_unread_messages";
 const TEXT_MAX_BYTES = 160; // MeshCore firmware MAX_TEXT_LEN
@@ -123,6 +123,31 @@ export function mention(name) {
 /** The group message that asks someone to announce themselves, so you can write to them directly. */
 export function askText(name) {
   return `${mention(name)}I'd like to DM you. I just sent an advert, could you send yours?`;
+}
+
+/** True for 32 hex characters (a group key), ignoring spaces, dashes and colons. */
+export function isGroupKey(text) {
+  return /^[0-9a-fA-F]{32}$/.test(String(text || "").replace(/[\s:-]/g, ""));
+}
+
+/** What "Join" needs: a share link, a #hashtag name, or a name plus a key. Returns an error text or "". */
+export function joinProblem(name, key) {
+  name = String(name || "").trim();
+  key = String(key || "").trim();
+  if (!name && !key) return "Type the group's name, or paste its link.";
+  if (/^meshcore:\/\/channel/i.test(name) || /^meshcore:\/\/channel/i.test(key)) return "";
+  if (!name) return "Type the group's name.";
+  if (byteLength(name) > 31) return "Use at most 31 characters.";
+  if (key) return isGroupKey(key) ? "" : "The key is 32 characters, 0-9 and a-f.";
+  return name.startsWith("#") && name.length > 1 ? "" : "A private group needs its key. Hashtag groups (#name) don't.";
+}
+
+/** "12 of 350 contacts saved" line, or "" when unknown. */
+export function contactsText(c) {
+  if (!c || c.saved == null) return "";
+  if (!c.max) return `${c.saved} contacts saved on your radio`;
+  const warn = c.state === "full" ? " · full" : c.state === "nearly_full" ? " · nearly full" : "";
+  return `${c.saved} of ${c.max} contacts saved on your radio (${c.percent}%)${warn}`;
 }
 
 function colorVar(c) {
@@ -432,6 +457,21 @@ button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px
 .link:disabled { opacity: .45; cursor: default; }
 .err { margin: 8px 14px 0; padding: 8px 12px; border-radius: 10px; background: color-mix(in srgb, var(--error-color, #db4437) 22%, transparent); font-size: 13px; }
 .backbtn { display: none; }
+.pill.alt { background: var(--mc-soft); color: var(--primary-text-color); }
+.gpane { flex: 1; overflow-y: auto; padding: 8px 16px 16px; }
+.gpane .row { cursor: default; }
+.gpane .row .acts { display: flex; gap: 4px; flex: none; }
+.gform { display: flex; flex-direction: column; gap: 10px; padding: 12px; margin: 4px 0 8px; border-radius: 14px; background: var(--mc-soft); }
+.gform label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--secondary-text-color); }
+.gform input, .gform select { height: 40px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--mc-line); background: rgba(0,0,0,0.25); color: var(--primary-text-color); font: inherit; }
+.gform .btns { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.gform .note { font-size: 12px; color: var(--secondary-text-color); line-height: 1.45; }
+.gform .warn { color: var(--error-color, #db4437); }
+.keybox { font-family: var(--ha-font-family-code, monospace); font-size: 13px; word-break: break-all; padding: 8px 10px; border-radius: 10px; background: rgba(0,0,0,0.3); user-select: all; }
+.qr { align-self: center; background: #fff; padding: 8px; border-radius: 10px; }
+.gacts { display: flex; gap: 8px; flex-wrap: wrap; padding: 6px 0 4px; }
+.cap { font-size: 12px; color: var(--secondary-text-color); padding: 14px 10px 0; line-height: 1.45; }
+.cap.warn { color: var(--error-color, #db4437); }
 @media (max-width: 720px) {
   .dlg { left: 0; top: 0; transform: none; width: 100vw; height: 100%; border-radius: 0; border: 0;
     padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
@@ -469,6 +509,12 @@ class MessageCenter {
     this.meNote = "";         // short status next to your name ("Name changed", "Announced")
     this.busy = false;
     this.who = null;          // group message whose sender's options are open: its id
+    this.managing = false;    // the Groups & rooms pane is open
+    this.gdata = null;        // {groups, rooms, max_groups, free}
+    this.gform = null;        // "create" | "join" | "room" | null
+    this.gshare = null;       // {name, key, link} being shown
+    this.gleave = null;       // channel_idx waiting for "Leave" to be confirmed
+    this.gnote = "";
     this._dirLoaded = false;
     this._onHub = () => this._hubChanged();
     this._key = (ev) => ev.key === "Escape" && this.close();
@@ -517,6 +563,7 @@ class MessageCenter {
 
   async _select(key) {
     this.picking = false;
+    this.managing = false;
     this.sel = key;
     this.error = null;
     this.messages = [];
@@ -614,12 +661,13 @@ class MessageCenter {
     const msgsEl = root.querySelector(".msgs");
     const nearBottom = msgsEl ? msgsEl.scrollHeight - msgsEl.scrollTop - msgsEl.clientHeight < 60 : true;
 
-    const mode = this.picking ? "picking" : this.sel ? "thread" : "home";
-    const title = this.picking ? "New message" : "Messages";
+    const mode = this.picking || this.managing ? "picking" : this.sel ? "thread" : "home";
+    const title = this.picking ? "New message" : this.managing ? "Groups & rooms" : "Messages";
     dlg.innerHTML = `
       <div class="top">
         <button class="ibtn backbtn" data-back aria-label="Back" ${mode === "home" ? "hidden" : ""}><ha-icon icon="mdi:arrow-left"></ha-icon></button>
         <h2>${title}</h2>
+        ${this.managing ? "" : `<button class="pill alt" data-groups title="Create, join, share or leave groups; join rooms"><ha-icon icon="mdi:account-group"></ha-icon>Groups</button>`}
         ${this.picking ? "" : `<button class="pill" data-new><ha-icon icon="mdi:pencil"></ha-icon>New message</button>`}
         <button class="ibtn" data-close aria-label="Close"><ha-icon icon="mdi:close"></ha-icon></button>
       </div>
@@ -627,7 +675,7 @@ class MessageCenter {
       ${this.error ? `<div class="err">${esc(this.error)}</div>` : ""}
       <div class="body ${mode}">
         <div class="list">${this._listHtml()}</div>
-        <div class="pane">${this.picking ? this._pickerHtml() : this.sel ? this._threadHtml() : this._welcomeHtml()}</div>
+        <div class="pane">${this.managing ? this._groupsHtml() : this.picking ? this._pickerHtml() : this.sel ? this._threadHtml() : this._welcomeHtml()}</div>
       </div>`;
     this._wire(root);
 
@@ -836,9 +884,12 @@ class MessageCenter {
       };
     }
     const back = root.querySelector("[data-back]");
-    if (back) back.onclick = () => { this.picking = false; this.sel = null; this.error = null; this.render(); };
+    if (back) back.onclick = () => { this.picking = false; this.managing = false; this.sel = null; this.error = null; this.render(); };
+    const gr = root.querySelector("[data-groups]");
+    if (gr) gr.onclick = () => this._openGroups();
+    this._wireGroups(root);
     const nw = root.querySelector("[data-new]");
-    if (nw) nw.onclick = () => { this.picking = true; this.sel = null; this.filter = ""; this.error = null; this.render(); this._loadDirectory(); };
+    if (nw) nw.onclick = () => { this.managing = false; this.picking = true; this.sel = null; this.filter = ""; this.error = null; this.render(); this._loadDirectory(); };
     for (const b of root.querySelectorAll("[data-conv]")) b.onclick = () => this._select(b.dataset.conv);
     for (const b of root.querySelectorAll("[data-pick]")) b.onclick = () => this._select(b.dataset.pick);
     for (const b of root.querySelectorAll("[data-who]")) {
@@ -861,6 +912,186 @@ class MessageCenter {
       };
       send.onclick = () => this._send(ta.value);
     }
+  }
+
+  /* ---------------- groups and rooms ---------------- */
+
+  async _openGroups() {
+    this.managing = true;
+    this.picking = false;
+    this.sel = null;
+    this.error = null;
+    this.gform = null;
+    this.gshare = null;
+    this.gleave = null;
+    this.gnote = "";
+    this.render();
+    await this._loadGroups();
+  }
+
+  async _loadGroups() {
+    try {
+      this.gdata = await this.hass.callWS({ type: `${DOMAIN}/groups` });
+    } catch (e) {
+      this.error = e.message || String(e);
+    }
+    this.render();
+  }
+
+  async _groupCall(msg, done) {
+    this.busy = true;
+    this.error = null;
+    this.render();
+    try {
+      const res = await this.hass.callWS(msg);
+      done(res);
+      this._dirLoaded = false;
+      await hub.reload();
+      await this._loadGroups();
+    } catch (e) {
+      this.error = e.message || String(e);
+    }
+    this.busy = false;
+    this.render();
+  }
+
+  _groupsHtml() {
+    const admin = !!this.hass?.user?.is_admin;
+    const g = this.gdata;
+    if (!g) return `<div class="empty">Reading your radio…</div>`;
+    const dis = this.busy ? "disabled" : "";
+    const rows = g.groups.map((x) => {
+      const leaving = this.gleave === x.channel_idx;
+      const acts = !admin ? "" : leaving
+        ? `<button class="link strong" data-gleaveok="${x.channel_idx}" ${dis}>Leave</button><button class="link" data-gleavecancel ${dis}>Cancel</button>`
+        : `<button class="link" data-gshare="${x.channel_idx}" ${dis}>Share</button>${x.public ? "" : `<button class="link" data-gleave="${x.channel_idx}" ${dis}>Leave</button>`}`;
+      const kind = x.public ? "Everyone on the mesh" : x.hashtag ? "Open hashtag group" : "Private group";
+      return `<div class="row"><span class="av ch"><ha-icon icon="mdi:account-group"></ha-icon></span>
+        <span class="rt"><span class="rn"><b>${esc(x.name)}</b></span><span class="rp"><span class="pv">${leaving ? "Leave this group? Its messages are removed here." : kind}</span></span></span>
+        <span class="acts">${acts}</span></div>`;
+    }).join("");
+    const share = this.gshare ? this._shareHtml(this.gshare) : "";
+    const actions = admin
+      ? `<div class="gacts">
+          <button class="link strong" data-gform="create" ${dis || (g.free ? "" : "disabled")}><ha-icon icon="mdi:plus"></ha-icon>Create group</button>
+          <button class="link" data-gform="join" ${dis || (g.free ? "" : "disabled")}>Join group</button>
+          <button class="link" data-gform="room" ${dis}>Join room</button></div>
+         ${g.free ? "" : `<div class="hint">Your radio holds at most ${g.max_groups} groups. Leave one to make room.</div>`}`
+      : `<div class="hint">Only an administrator can create, join, share or leave groups.</div>`;
+    const cap = contactsText(hub.data?.contacts);
+    const capWarn = ["nearly_full", "full"].includes(hub.data?.contacts?.state);
+    return `<div class="gpane">
+      ${this.gnote ? `<div class="hint"><b>${esc(this.gnote)}</b></div>` : ""}
+      ${share}
+      <div class="sect">Groups on your radio (${g.groups.length} of ${g.max_groups})</div>
+      ${rows || `<div class="hint">No groups.</div>`}
+      ${actions}
+      ${this.gform ? this._gformHtml(this.gform) : ""}
+      <div class="hint">A private group has a secret key: everyone with the key reads it. A hashtag group (#name) is open to anyone who knows the name. A room is a server on the mesh that keeps posts for people who log in; its posts show up here like a conversation.</div>
+      ${cap ? `<div class="cap ${capWarn ? "warn" : ""}">${esc(cap)}${capWarn ? ". Remove contacts you don't need (repeaters, people you never write to) in the MeshCore integration or app." : ""}</div>` : ""}
+    </div>`;
+  }
+
+  _shareHtml(x) {
+    const qr = customElements.get("ha-qr-code") ? `<ha-qr-code class="qr" data-qr></ha-qr-code>` : "";
+    return `<div class="gform">
+      <b>Share ${esc(x.name)}</b>
+      <span class="note">Give the key, or the link, to the people you invite. MeshCore apps can scan the code or open the link. Anyone with the key can read the group, so share it privately.</span>
+      ${qr}
+      <label>Key<span class="keybox">${esc(x.key)}</span></label>
+      <label>Link<span class="keybox">${esc(x.link)}</span></label>
+      <div class="btns"><button class="link" data-gcopy="key">Copy key</button><button class="link" data-gcopy="link">Copy link</button><button class="link strong" data-gsharedone>Done</button></div>
+    </div>`;
+  }
+
+  _gformHtml(kind) {
+    const dis = this.busy ? "disabled" : "";
+    if (kind === "create") {
+      return `<div class="gform"><b>Create a private group</b>
+        <label>Group name<input data-gname maxlength="31" placeholder="Family" value="${esc(this._gv?.name || "")}"></label>
+        <span class="note">Your radio makes a new random key. Afterwards you get the key, a link and a QR code to share. A name starting with # makes an open hashtag group instead.</span>
+        <div class="btns"><button class="link" data-gcancel ${dis}>Cancel</button><button class="link strong" data-gcreate ${dis}>${this.busy ? "Creating…" : "Create"}</button></div></div>`;
+    }
+    if (kind === "join") {
+      return `<div class="gform"><b>Join a group</b>
+        <label>Group name or link<input data-gname placeholder="#hiking, or meshcore://channel/…" value="${esc(this._gv?.name || "")}"></label>
+        <label>Key (not needed for #hashtag groups or a link)<input data-gkey placeholder="32 characters, 0-9 and a-f" value="${esc(this._gv?.key || "")}"></label>
+        <span class="note warn" data-gproblem></span>
+        <div class="btns"><button class="link" data-gcancel ${dis}>Cancel</button><button class="link strong" data-gjoin ${dis}>${this.busy ? "Joining…" : "Join"}</button></div></div>`;
+    }
+    const rooms = this.gdata?.rooms || [];
+    if (!rooms.length) {
+      return `<div class="gform"><b>Join a room</b><span class="note">Your radio hasn't heard any room announce itself yet. Rooms announce themselves now and then; try again later.</span>
+        <div class="btns"><button class="link" data-gcancel>Close</button></div></div>`;
+    }
+    return `<div class="gform"><b>Join a room</b>
+      <label>Room<select data-groom>${rooms.map((r) => `<option value="${esc(r.pubkey_prefix)}">${esc(r.name)}${r.saved ? " (saved)" : ""}</option>`).join("")}</select></label>
+      <label>Password<input data-gpass type="password" maxlength="15" placeholder="Leave empty for an open room" autocomplete="off"></label>
+      <span class="note">Most rooms have a guest password; ask the room's owner. The room has to answer over the mesh, which can take a while.</span>
+      <div class="btns"><button class="link" data-gcancel ${dis}>Cancel</button><button class="link strong" data-groomjoin ${dis}>${this.busy ? "Logging in…" : "Join"}</button></div></div>`;
+  }
+
+  _wireGroups(root) {
+    const val = (sel) => root.querySelector(sel)?.value ?? "";
+    const keep = () => { this._gv = { name: val("[data-gname]"), key: val("[data-gkey]") }; };
+    for (const b of root.querySelectorAll("[data-gform]")) {
+      b.onclick = () => { this.gform = b.dataset.gform; this.gshare = null; this.gnote = ""; this._gv = null; this.error = null; this.render(); root.querySelector("[data-gname]")?.focus(); };
+    }
+    const cancel = root.querySelector("[data-gcancel]");
+    if (cancel) cancel.onclick = () => { this.gform = null; this._gv = null; this.error = null; this.render(); };
+    for (const inp of root.querySelectorAll("[data-gname], [data-gkey]")) inp.oninput = keep;
+    const create = root.querySelector("[data-gcreate]");
+    if (create) {
+      create.onclick = () => {
+        keep();
+        const name = this._gv.name.trim();
+        if (!name) { this.error = "Give the group a name."; this.render(); return; }
+        this._groupCall({ type: `${DOMAIN}/create_group`, name }, (res) => {
+          this.gform = null; this._gv = null; this.gshare = res; this.gnote = `Group ${res.name} created.`;
+        });
+      };
+    }
+    const join = root.querySelector("[data-gjoin]");
+    if (join) {
+      join.onclick = () => {
+        keep();
+        const problem = joinProblem(this._gv.name, this._gv.key);
+        if (problem) { root.querySelector("[data-gproblem]").textContent = problem; return; }
+        const msg = { type: `${DOMAIN}/join_group`, name: this._gv.name.trim() };
+        if (this._gv.key.trim()) msg.key = this._gv.key.trim();
+        this._groupCall(msg, (res) => { this.gform = null; this._gv = null; this.gnote = `You joined ${res.name}. Its messages show up in your conversations.`; });
+      };
+    }
+    const roomJoin = root.querySelector("[data-groomjoin]");
+    if (roomJoin) {
+      roomJoin.onclick = () => this._groupCall(
+        { type: `${DOMAIN}/join_room`, pubkey_prefix: val("[data-groom]"), password: val("[data-gpass]") },
+        (res) => { this.gform = null; this.gnote = `Logged in to ${res.name}. Its posts show up in your conversations; write there to post.`; },
+      );
+    }
+    for (const b of root.querySelectorAll("[data-gshare]")) {
+      b.onclick = () => this._groupCall({ type: `${DOMAIN}/share_group`, channel_idx: Number(b.dataset.gshare) }, (res) => { this.gshare = res; this.gform = null; this.gnote = ""; });
+    }
+    for (const b of root.querySelectorAll("[data-gleave]")) b.onclick = () => { this.gleave = Number(b.dataset.gleave); this.render(); };
+    const lc = root.querySelector("[data-gleavecancel]");
+    if (lc) lc.onclick = () => { this.gleave = null; this.render(); };
+    const lo = root.querySelector("[data-gleaveok]");
+    if (lo) {
+      lo.onclick = () => {
+        const idx = Number(lo.dataset.gleaveok);
+        const name = this.gdata?.groups.find((x) => x.channel_idx === idx)?.name || "the group";
+        this._groupCall({ type: `${DOMAIN}/leave_group`, channel_idx: idx }, () => { this.gleave = null; this.gshare = null; this.gnote = `You left ${name}.`; });
+      };
+    }
+    const done = root.querySelector("[data-gsharedone]");
+    if (done) done.onclick = () => { this.gshare = null; this.render(); };
+    for (const b of root.querySelectorAll("[data-gcopy]")) {
+      b.onclick = async () => {
+        try { await navigator.clipboard.writeText(this.gshare[b.dataset.gcopy]); b.textContent = "Copied"; } catch (e) { b.textContent = "Select and copy it"; }
+      };
+    }
+    const qr = root.querySelector("[data-qr]");
+    if (qr && this.gshare) { qr.data = this.gshare.link; qr.width = 200; qr.scale = 4; }
   }
 
   _sizeTa(ta) {

@@ -4,7 +4,7 @@ from homeassistant.const import Platform
 
 DOMAIN = "meshcore_messenger"
 MESHCORE_DOMAIN = "meshcore"
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 
 PLATFORMS = [Platform.SENSOR, Platform.SWITCH]
 
@@ -18,6 +18,9 @@ CONF_KEEP = "keep_messages"
 DEFAULT_KEEP = 100
 CONF_AUTO_ADD = "auto_add_people"
 DEFAULT_AUTO_ADD = True
+CONF_PROTECT_FIRMWARE = "keep_firmware_update_off"  # custom radio builds: never offer the stock firmware
+DEFAULT_PROTECT_FIRMWARE = False
+ISSUE_CONTACTS = "radio_contacts_nearly_full"
 
 # Remote control over direct messages (see remote.py)
 CONF_REMOTE_ENABLED = "remote_enabled"
