@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.1 — 2026-12-25
+
+- The first look at the radio after a start didn't run ("is not the running loop" in the log). The regular checks were not affected.
+
 ## 0.7.0 — 2026-12-25
 
 - **New card: the whole message center as a page** (`custom:meshcore-messenger-page-card`): conversations on one side, the open one on the other, and one at a time on phones. Messages only count as read while somebody uses the page, so a tablet on the wall doesn't hide new ones.

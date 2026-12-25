@@ -300,13 +300,7 @@ def _start_safeguards(hass: HomeAssistant, entry: ConfigEntry, ctl: InboxControl
 
     entry.async_on_unload(hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, registry_changed))
     entry.async_on_unload(async_track_time_interval(hass, ctl.async_check_radio, CHECK_RADIO_EVERY))
-    entry.async_on_unload(
-        async_call_later(
-            hass,
-            FIRST_CHECK_DELAY,
-            lambda _now: entry.async_create_background_task(hass, ctl.async_check_radio(), f"{DOMAIN}_check_radio"),
-        )
-    )
+    entry.async_on_unload(async_call_later(hass, FIRST_CHECK_DELAY, ctl.async_check_radio))
 
 
 async def _options_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
