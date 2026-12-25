@@ -82,6 +82,13 @@ icon: mdi:forum
 background: glass                            # glass (default) or none
 ```
 
+```yaml
+type: custom:meshcore-messenger-page-card     # the whole message center as a card, best on a page of its own (panel view)
+look: dusk                                    # for all three cards: theme (default) or dusk (charcoal and gold)
+```
+
+On the page card, messages count as read once somebody uses the page, not just because it is on a screen.
+
 ### In the message center
 
 - **Conversations** are listed newest first, with a count of new messages. Opening one marks it read.

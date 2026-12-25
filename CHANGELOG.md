@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.0 — 2026-12-25
+
+- **New card: the whole message center as a page** (`custom:meshcore-messenger-page-card`): conversations on one side, the open one on the other, and one at a time on phones. Messages only count as read while somebody uses the page, so a tablet on the wall doesn't hide new ones.
+- **`look: dusk`** for all cards and the message center: charcoal and gold, to match the [Dusk dashboard](https://github.com/Nuvolares/ha-dusk-dashboard).
+
 ## 0.6.0 — 2026-12-22
 
 - **Groups and rooms.** In the message center tap **Groups**: create a private group (random key, shared as key, link or QR code), join a group (link, name and key, or just #hashtag), share or leave a group, and join a room (log in with its password). The same is in **Configure → Groups and rooms**.

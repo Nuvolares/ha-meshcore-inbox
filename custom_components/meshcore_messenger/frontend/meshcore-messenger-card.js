@@ -18,7 +18,7 @@
  * through the MeshCore integration's own actions (meshcore.send_message / send_channel_message).
  */
 
-const VERSION = "0.6.0";
+const VERSION = "0.7.0";
 const DOMAIN = "meshcore_messenger";
 const ENTITY = "sensor.meshcore_messenger_unread_messages";
 const TEXT_MAX_BYTES = 160; // MeshCore firmware MAX_TEXT_LEN
@@ -263,7 +263,7 @@ class TileBase extends Base {
 
   _build() {
     const bg = this._config.background || this.constructor.defaultBackground;
-    this.shadowRoot.innerHTML = `<style>${TILE_CSS}</style>
+    this.shadowRoot.innerHTML = `<style>${TILE_CSS}${this._config.look === "dusk" ? DUSK_VARS + DUSK_TILE : ""}</style>
       <ha-card class="${bg === "glass" ? "glass" : "none"}" role="button" tabindex="0">
         <div class="content" style="--mc-color:${colorVar(this._config.color)}">
           <div class="icon"><ha-icon></ha-icon><span class="badge" hidden></span></div>
@@ -315,7 +315,7 @@ class MeshCoreMessengerCard extends TileBase {
   _tap() {
     // One conversation with news: open it straight away. Otherwise show the list.
     const withNews = (hub.data?.conversations || []).filter((c) => c.unread && c.notifies);
-    MessageCenter.open(withNews.length === 1 ? { conversation: withNews[0].key } : {});
+    MessageCenter.open({ look: this._config.look, ...(withNews.length === 1 ? { conversation: withNews[0].key } : {}) });
   }
 }
 
@@ -358,7 +358,7 @@ class MeshCoreMessengerCenterCard extends TileBase {
 
   _tap() {
     const has = (hub.data?.conversations || []).length > 0;
-    MessageCenter.open(has ? {} : { compose: true });
+    MessageCenter.open({ look: this._config.look, ...(has ? {} : { compose: true }) });
   }
 }
 
@@ -473,15 +473,58 @@ button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px
 .cap { font-size: 12px; color: var(--secondary-text-color); padding: 14px 10px 0; line-height: 1.45; }
 .cap.warn { color: var(--error-color, #db4437); }
 @media (max-width: 720px) {
-  .dlg { left: 0; top: 0; transform: none; width: 100vw; height: 100%; border-radius: 0; border: 0;
+  .dlg:not(.page) { left: 0; top: 0; transform: none; width: 100vw; height: 100%; border-radius: 0; border: 0;
     padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
-  .list { width: 100%; border-right: 0; }
-  .body.thread .list, .body.picking .list { display: none; }
-  .body.home .pane { display: none; }
-  .backbtn { display: inline-flex; }
-  .m { max-width: 88%; }
 }
+.narrow .list { width: 100%; border-right: 0; }
+.narrow .body.thread .list, .narrow .body.picking .list { display: none; }
+.narrow .body.home .pane { display: none; }
+.narrow .backbtn:not([hidden]) { display: inline-flex; }
+.narrow .m { max-width: 88%; }
+.bar { display: contents; }
+/* the page card: the same, without a window around it */
+:host([page]) { display: block; height: 100%; }
+.dlg.page { position: relative; z-index: 0; left: 0; top: 0; transform: none; width: 100%; height: 100%; animation: none; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none;
+  background: var(--ha-card-background, var(--card-background-color, #1c1e28)); border-radius: var(--ha-card-border-radius, 12px); }
+.page:not(.narrow) .bar { display: flex; align-items: center; border-bottom: 1px solid var(--mc-line); flex: none; }
+.page:not(.narrow) .top { order: 1; border: 0; } .page:not(.narrow) .me { flex: 1; min-width: 0; border: 0; }
+.page .home-title { visibility: hidden; } /* the page has its own title */
+.page.narrow .bar:has(+ .thread) .me, .page.narrow .bar:has(+ .picking) .me { display: none; }
 @keyframes fade { from { opacity: 0; } }
+`;
+
+/* look: dusk, the charcoal and gold of the Dusk dashboard */
+const DUSK_VARS = `
+:host {
+  --primary-color: #f2ce78; --accent-color: #c3b2f5; --primary-text-color: #edf1f6; --secondary-text-color: #a9b3bf; --divider-color: rgba(255,255,255,.1); --error-color: #ff8b82;
+  --dk-panel: linear-gradient(135deg, #46484c, #24262a); --dk-btn: linear-gradient(155deg, rgba(110,113,118,.5), rgba(78,81,86,.5) 42%, rgba(48,50,54,.62));
+  --dk-gold: linear-gradient(105deg, #ffe7a3, #e9c569 55%, #c9a24b); --dk-lift: inset 0 1px 0 rgba(255,255,255,.14), inset 0 -1px 0 rgba(0,0,0,.35), 0 3px 8px rgba(0,0,0,.28); --dk-well: rgba(12,15,20,.36);
+  color: var(--primary-text-color); color-scheme: dark; font-family: "Dusk Sans", "Manrope", system-ui, sans-serif; -webkit-font-smoothing: antialiased;
+}`;
+const DUSK_TILE = `
+ha-card, ha-card.glass, ha-card.none { background: var(--dk-btn) !important; border: 0 !important; border-radius: 11px !important; box-shadow: var(--dk-lift) !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; color: inherit; font-family: inherit; }
+.content { --mc-color: #f2ce78 !important; flex-direction: row; justify-content: flex-start; gap: 12px; text-align: left; padding: 8px 14px; min-height: 54px; }
+.info { align-items: flex-start; min-width: 0; }
+`;
+const DUSK_POP = `
+:host { --mc-accent: #f2ce78; --mc-line: rgba(255,255,255,.1); --mc-soft: rgba(255,255,255,.07); }
+.back { background: rgba(6,9,15,.72); }
+.dlg, .dlg.page { background: var(--dk-panel); backdrop-filter: none; -webkit-backdrop-filter: none; border: 1px solid rgba(255,255,255,.11); border-radius: 22px; font-family: inherit; box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 24px 70px rgba(0,0,0,.6); scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.2) transparent; }
+.dlg.page { border-radius: 17px; box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 10px 26px rgba(0,0,0,.28); }
+.pill, .send, .cnt, .link.strong { background: var(--dk-gold); color: #2a2112; font-weight: 600; }
+.pill { border-radius: 11px; box-shadow: var(--dk-lift); } .send { box-shadow: var(--dk-lift); }
+.pill.alt, .cnt.quiet { background: var(--dk-btn); color: #dfe5ec; } .cnt.quiet { box-shadow: var(--dk-lift); }
+.link { filter: none; }
+.row.sel { background: rgba(242,206,120,.16); }
+.av { background: rgba(242,206,120,.16); } .av.ch { background: rgba(195,178,245,.16); color: #c3b2f5; }
+.who, .me em { color: #c3b2f5; } .who:hover, .who[aria-expanded="true"] { background: rgba(195,178,245,.16); }
+.bub { background: var(--dk-btn); border: 0; box-shadow: inset 0 1px 0 rgba(255,255,255,.1); }
+.m.out .bub { background: linear-gradient(135deg, #75653a, #544a30); color: #fff6df; }
+.m.unread .bub { box-shadow: inset 0 0 0 1px rgba(242,206,120,.6); }
+.m.failed .bub { background: rgba(255,139,130,.25); }
+.compose textarea, .search, .me input, .gform input, .gform select { background: var(--dk-well); border-color: rgba(255,255,255,.1); box-shadow: inset 0 1px 3px rgba(0,0,0,.35); }
+.compose textarea { border-radius: 16px; }
+@media (max-width: 720px) { .dlg:not(.page) { border-radius: 0; border: 0; } }
 `;
 
 class MessageCenter {
@@ -493,7 +536,11 @@ class MessageCenter {
     MessageCenter.current.show(opts);
   }
 
-  constructor() {
+  /** page: shown inside a card instead of in a window. */
+  constructor({ page = false } = {}) {
+    this.page = page;
+    this.narrow = false;      // one side at a time: list or conversation
+    this._touched = 0;        // page: when somebody last used it
     this.el = document.createElement("div");
     this.el.attachShadow({ mode: "open" });
     this.sel = null;          // open conversation key
@@ -522,8 +569,9 @@ class MessageCenter {
 
   show(opts) {
     if (!this.el.isConnected) {
-      this.el.shadowRoot.innerHTML = `<style>${POP_CSS}</style><div class="back"></div>
+      this.el.shadowRoot.innerHTML = `<style>${POP_CSS}${opts.look === "dusk" ? DUSK_VARS + DUSK_POP : ""}</style><div class="back"></div>
         <div class="dlg" role="dialog" aria-modal="true" aria-label="Messages"></div>`;
+      this._watchWidth();
       this.el.shadowRoot.querySelector(".back").onclick = () => this.close();
       document.body.appendChild(this.el);
       hub.listeners.add(this._onHub);
@@ -538,14 +586,68 @@ class MessageCenter {
     } else if (opts.conversation) {
       this._select(opts.conversation);
       return;
-    } else if (!this.sel && window.innerWidth > 720) {
+    } else if (!this.sel && !this.narrow) {
       const first = (hub.data?.conversations || [])[0];
       if (first) { this._select(first.key); return; }
     }
     this.render();
   }
 
+  /** The page card: fill `host` with the message center until unmount(). */
+  mount(host, look) {
+    this.el.toggleAttribute("page", true);
+    this.el.shadowRoot.innerHTML = `<style>${POP_CSS}${look === "dusk" ? DUSK_VARS + DUSK_POP : ""}</style><div class="dlg page" role="region" aria-label="Messages"></div>`;
+    if (navigator.userActivation?.isActive) this._touched = Date.now(); // somebody just came here
+    this.el.onpointerdown = this.el.onkeydown = () => this._touch();
+    host.appendChild(this.el);
+    this._watchWidth();
+    hub.listeners.add(this._onHub);
+    if (hub.hass) hub.reload();
+    this._first();
+    this.render();
+  }
+
+  unmount() {
+    this._ro?.disconnect();
+    hub.listeners.delete(this._onHub);
+    this.el.remove();
+  }
+
+  /** With room for both sides, a conversation is always open. */
+  _first() {
+    const first = !this.sel && !this.picking && !this.managing && !this.narrow && (hub.data?.conversations || [])[0];
+    if (first) this._select(first.key, true);
+  }
+
+  /** Messages only count as read while somebody is there: a wall tablet may show this page all day. */
+  _here() {
+    return !this.page || (document.visibilityState !== "hidden" && Date.now() - this._touched < 120000);
+  }
+
+  _touch() {
+    const was = this._here();
+    this._touched = Date.now();
+    const key = this.sel;
+    if (!was && key && hub.conv(key)?.unread) this.hass.callWS({ type: `${DOMAIN}/mark_read`, conversation: key }).catch(() => {});
+  }
+
+  _watchWidth() {
+    const dlg = this.el.shadowRoot.querySelector(".dlg");
+    const check = () => {
+      const w = this.page ? dlg.clientWidth : window.innerWidth;
+      if (!w) return;
+      this.narrow = w <= 720;
+      dlg.classList.toggle("narrow", this.narrow);
+      if (this.page) this._first();
+    };
+    check();
+    this._ro?.disconnect();
+    this._ro = new ResizeObserver(check);
+    this._ro.observe(dlg);
+  }
+
   close() {
+    this._ro?.disconnect();
     hub.listeners.delete(this._onHub);
     window.removeEventListener("keydown", this._key);
     this.el.remove();
@@ -557,11 +659,13 @@ class MessageCenter {
   }
 
   async _hubChanged() {
+    if (this.page) this._first();
     if (this.sel) await this._loadMessages(false);
     this.render();
   }
 
-  async _select(key) {
+  /** auto: opened by the page itself, not by somebody. */
+  async _select(key, auto = false) {
     this.picking = false;
     this.managing = false;
     this.sel = key;
@@ -571,7 +675,9 @@ class MessageCenter {
     this.render();
     if (key.startsWith("ch:") && !this._dirLoaded) this._loadDirectory();
     await this._loadMessages(true);
-    this.render(true);
+    // on a page, no keyboard over half a tablet before somebody wants to write
+    if (this.page && (auto || !window.matchMedia("(pointer: fine)").matches)) { this._scroll = true; this.render(); }
+    else this.render(true);
   }
 
   async _loadMessages(scroll) {
@@ -584,7 +690,7 @@ class MessageCenter {
       this.messages = res.messages || [];
       // A pending message is done once the same text shows up as one of your stored messages.
       this.pending = this.pending.filter((p) => p.error || !this.messages.some((m) => m.out && m.text === p.text && m.ts >= p.ts - 30));
-      if (res.conversation && res.conversation.unread) {
+      if (res.conversation && res.conversation.unread && this._here()) {
         await this.hass.callWS({ type: `${DOMAIN}/mark_read`, conversation: key });
       }
     } catch (e) {
@@ -664,14 +770,14 @@ class MessageCenter {
     const mode = this.picking || this.managing ? "picking" : this.sel ? "thread" : "home";
     const title = this.picking ? "New message" : this.managing ? "Groups & rooms" : "Messages";
     dlg.innerHTML = `
-      <div class="top">
+      <div class="bar"><div class="top">
         <button class="ibtn backbtn" data-back aria-label="Back" ${mode === "home" ? "hidden" : ""}><ha-icon icon="mdi:arrow-left"></ha-icon></button>
-        <h2>${title}</h2>
+        <h2 class="${this.picking || this.managing ? "" : "home-title"}">${title}</h2>
         ${this.managing ? "" : `<button class="pill alt" data-groups title="Create, join, share or leave groups; join rooms"><ha-icon icon="mdi:account-group"></ha-icon>Groups</button>`}
         ${this.picking ? "" : `<button class="pill" data-new><ha-icon icon="mdi:pencil"></ha-icon>New message</button>`}
-        <button class="ibtn" data-close aria-label="Close"><ha-icon icon="mdi:close"></ha-icon></button>
+        ${this.page && !this.picking && !this.managing ? "" : `<button class="ibtn" data-close aria-label="Close"><ha-icon icon="mdi:close"></ha-icon></button>`}
       </div>
-      ${this._meHtml()}
+      ${this._meHtml()}</div>
       ${this.error ? `<div class="err">${esc(this.error)}</div>` : ""}
       <div class="body ${mode}">
         <div class="list">${this._listHtml()}</div>
@@ -859,7 +965,8 @@ class MessageCenter {
   }
 
   _wire(root) {
-    root.querySelector("[data-close]").onclick = () => this.close();
+    const x = root.querySelector("[data-close]");
+    if (x) x.onclick = () => (this.page ? root.querySelector("[data-back]").click() : this.close());
     const rn = root.querySelector("[data-rename]");
     if (rn) rn.onclick = () => { this.renaming = true; this.nameDraft = hub.radioName(); this.meNote = ""; this._focusName = true; this.render(); };
     const adv = root.querySelector("[data-advert]");
@@ -1118,6 +1225,50 @@ class MessageCenter {
 /* Visual editors                                                      */
 /* ------------------------------------------------------------------ */
 
+/** The whole message center as a card, for a page of its own. */
+class MeshCoreMessengerPageCard extends Base {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+  }
+
+  static getStubConfig() {
+    return {};
+  }
+
+  static getConfigElement() {
+    return document.createElement("meshcore-messenger-page-card-editor");
+  }
+
+  getCardSize() {
+    return 12;
+  }
+
+  getGridOptions() {
+    return { columns: "full", rows: 9, min_columns: 6, min_rows: 5 };
+  }
+
+  setConfig(config) {
+    const redo = this._center && config.look !== this._config?.look;
+    this._config = config;
+    if (redo && this.isConnected) { this.disconnectedCallback(); this.connectedCallback(); }
+  }
+
+  set hass(hass) {
+    hub.setHass(hass);
+  }
+
+  connectedCallback() {
+    this.shadowRoot.innerHTML = "<style>:host { display: block; height: 100%; min-height: 320px; box-sizing: border-box; }</style>";
+    this._center = this._center || new MessageCenter({ page: true });
+    this._center.mount(this.shadowRoot, this._config?.look);
+  }
+
+  disconnectedCallback() {
+    this._center?.unmount();
+  }
+}
+
 class FormEditor extends Base {
   setConfig(config) {
     this._config = config;
@@ -1148,37 +1299,50 @@ class FormEditor extends Base {
 const BG_SELECT = { select: { mode: "dropdown", options: [
   { value: "none", label: "Transparent (like a tile inside a list)" },
   { value: "glass", label: "Glass card" }] } };
+const LOOK = { name: "look", selector: { select: { mode: "dropdown", options: [
+  { value: "theme", label: "Your theme" },
+  { value: "dusk", label: "Dusk (charcoal and gold)" }] } } };
 
 class MeshCoreMessengerCardEditor extends FormEditor {
-  static labels = { name: "Name", icon: "Icon (optional)", color: "Colour when there are new messages", background: "Background" };
+  static labels = { name: "Name", icon: "Icon (optional)", color: "Colour when there are new messages", background: "Background", look: "Look" };
   static schema = [
     { name: "name", selector: { text: {} } },
     { name: "icon", selector: { icon: {} } },
     { name: "color", selector: { ui_color: {} } },
     { name: "background", selector: BG_SELECT },
+    LOOK,
   ];
 }
 
 class MeshCoreMessengerCenterCardEditor extends FormEditor {
-  static labels = { name: "Name", icon: "Icon", color: "Icon colour", background: "Background" };
+  static labels = { name: "Name", icon: "Icon", color: "Icon colour", background: "Background", look: "Look" };
   static schema = [
     { name: "name", selector: { text: {} } },
     { name: "icon", selector: { icon: {} } },
     { name: "color", selector: { ui_color: {} } },
     { name: "background", selector: BG_SELECT },
+    LOOK,
   ];
+}
+
+class MeshCoreMessengerPageCardEditor extends FormEditor {
+  static labels = { look: "Look" };
+  static schema = [LOOK];
 }
 
 if (typeof customElements !== "undefined") {
   const define = (n, c) => customElements.get(n) || customElements.define(n, c);
   define("meshcore-messenger-card", MeshCoreMessengerCard);
   define("meshcore-messenger-center-card", MeshCoreMessengerCenterCard);
+  define("meshcore-messenger-page-card", MeshCoreMessengerPageCard);
+  define("meshcore-messenger-page-card-editor", MeshCoreMessengerPageCardEditor);
   define("meshcore-messenger-card-editor", MeshCoreMessengerCardEditor);
   define("meshcore-messenger-center-card-editor", MeshCoreMessengerCenterCardEditor);
   window.customCards = window.customCards || [];
   for (const c of [
     { type: "meshcore-messenger-card", name: "MeshCore Messenger: new messages", description: "Shows new MeshCore messages; tap to read and answer them." },
     { type: "meshcore-messenger-center-card", name: "MeshCore Messenger: message center", description: "Button that opens the message center to write to a person or a group." },
+    { type: "meshcore-messenger-page-card", name: "MeshCore Messenger: page", description: "The whole message center as a card: conversations on one side, the open one on the other." },
   ]) {
     if (!window.customCards.some((x) => x.type === c.type)) window.customCards.push({ ...c, preview: false });
   }
